@@ -55,3 +55,15 @@ frequency.
 Third-party software and datasets retain their respective licensing and access
 conditions. Downloading this repository does not grant redistribution rights to
 the original WAPDA records or upstream inputs.
+
+## Visualizations
+
+Generate reproducible historical figures from existing results without running
+models or accessing the network:
+
+```bash
+bash workflow.sh visuals all
+```
+
+See `docs/VISUALIZATION.md` for individual figure groups, input requirements,
+scientific limitations and the ignored `archives/` folder for transfer ZIPs.

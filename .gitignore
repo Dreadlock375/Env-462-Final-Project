@@ -26,3 +26,8 @@ __pycache__/
 *.nc
 *.nc4
 *.log
+
+# Local transfer archives and collection metadata
+/archives/
+/visualization_directory_structure.txt
+/visualization_git_status.txt

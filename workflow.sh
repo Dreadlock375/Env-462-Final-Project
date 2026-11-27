@@ -69,6 +69,7 @@ case "${1:-help}" in
     ;;
   export) shift; bash run_oggm.sh -m karakoram.coupling "$@" ;;
   historical) shift; "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.hydrology "$@" ;;
+  visuals) shift; bash run_oggm.sh -m karakoram.visuals "$@" ;;
   test) shift; bash run_oggm.sh -m unittest discover -s tests "$@" ;;
-  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|test} [options]' ;;
+  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|visuals|test} [options]' ;;
 esac

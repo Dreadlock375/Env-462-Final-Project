@@ -1,0 +1,290 @@
+"""Read-only, offline figures for the historical workflow; never run a model."""
+import argparse
+from collections import defaultdict
+from datetime import date, timedelta
+from pathlib import Path
+import sys
+import numpy as np
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.collections import PatchCollection
+from matplotlib.patches import Rectangle
+from matplotlib.ticker import MaxNLocator
+from .common import ROOT, BASIN, OBS, MAPS, HYDROLOGY, CLIMATE, CONFIG, read_csv, read_json, sha, atomic_json
+
+OUT = ROOT / 'results/figures'
+Q = 'Discharge (m³/s)'
+COLORS = {'Observed':'#303030', 'Uncalibrated':'#c47935', 'Calibrated':'#27689b', 'Melt':'#287ca3', 'Rainfall':'#68a47c'}
+GROUPS = ('observations','hydrology','calibration','basin','glaciers','climate')
+MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
+plt.rcParams.update({'font.size':10,'axes.spines.top':False,'axes.spines.right':False,'axes.grid':True,'grid.alpha':.18,'figure.dpi':120,'savefig.dpi':300,'pdf.fonttype':42})
+
+
+def date_series(rows, fields):
+    """Reject duplicate dates and invalid negative/nonfinite flow values."""
+    rows = sorted(rows, key=lambda r:r['date'])
+    dates = np.array([date.fromisoformat(r['date']) for r in rows], dtype=object)
+    if not len(dates) or len(set(dates)) != len(dates):
+        raise ValueError('Empty or duplicate daily records')
+    values = {f:np.array([float(r[f]) if r[f] not in ('',None) else np.nan for r in rows]) for f in fields}
+    if any(np.any(np.isinf(v) | (v < 0)) for v in values.values()):
+        raise ValueError('Invalid daily flow')
+    return dates, values
+
+
+def monthly(dates, values):
+    groups=[values[[d.month == m for d in dates]] for m in range(1,13)]
+    return np.array([np.nanmean(v) if np.isfinite(v).any() else np.nan for v in groups])
+
+
+def yearly(dates, values, operation='max'):
+    years = sorted({d.year for d in dates})
+    fn = np.nanmax if operation == 'max' else np.nansum
+    groups=[values[[d.year == y for d in dates]] for y in years]
+    return years, np.array([fn(v) if np.isfinite(v).any() else np.nan for v in groups])
+
+
+def duration(values):
+    v = np.sort(values[np.isfinite(values)])[::-1]
+    return 100 * np.arange(1,len(v)+1)/(len(v)+1), v
+
+
+class Figures:
+    def __init__(self, group, formats):
+        self.group, self.formats = group, formats
+        self.inputs, self.files, self.notes = {}, [], []
+
+    def source(self,path):
+        if not path.is_file():
+            raise FileNotFoundError(str(path.relative_to(ROOT)))
+        self.inputs[str(path.relative_to(ROOT))] = sha(path)
+        return path
+
+    def save(self, fig, name):
+        folder = OUT/self.group
+        folder.mkdir(parents=True,exist_ok=True)
+        try:
+            fig.tight_layout()
+            for ext in self.formats:
+                path = folder/f'{name}.{ext}'
+                fig.savefig(path,bbox_inches='tight',facecolor='white')
+                self.files.append(str(path.relative_to(ROOT)))
+        finally:
+            plt.close(fig)
+
+
+def lines(ax, x, data, ylabel=Q):
+    for name,v in data.items():
+        ax.plot(x,v,label=name,color=COLORS.get(name),lw=.85 if len(x)>1000 else 1.6,alpha=.92)
+    ax.set_ylabel(ylabel)
+    if len(data)>1: ax.legend(frameon=False)
+
+
+def monthplot(ax, dates, data, ylabel=Q):
+    lines(ax,np.arange(1,13),{k:monthly(dates,v) for k,v in data.items()},ylabel)
+    ax.set_xticks(range(1,13),MONTHS)
+
+
+def yearplot(ax, dates, data, ylabel=Q, operation='max', scale=1):
+    for name,v in data.items():
+        years,y = yearly(dates,v,operation)
+        ax.plot(years,y*scale,'o-',ms=3,label=name,color=COLORS.get(name))
+    ax.set_ylabel(ylabel); ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    if len(data)>1: ax.legend(frameon=False)
+
+
+def observations(f):
+    # Prepared series is unchanged in magnitude by the observation preparation.
+    # Read the original source separately when available to inspect its full extent.
+    from .observations import SOURCE, resolve_column, DATE_HEADERS, VALUE_HEADERS, read_date, read_discharge
+    if SOURCE.is_file():
+        rows=read_csv(f.source(SOURCE))
+        dc=resolve_column(list(rows[0]),DATE_HEADERS,'date')
+        qc=resolve_column(list(rows[0]),VALUE_HEADERS,'discharge')
+        if not dc or not qc: raise ValueError('Original WAPDA CSV lacks date or discharge column')
+        rows=[{'date':read_date(r[dc]).isoformat(),'q':read_discharge(r[qc])} for r in rows if any(r.values())]
+        d,v=date_series(rows,['q']); title='Original WAPDA station CSV'
+    else:
+        d,v=date_series(read_csv(f.source(OBS/'daily.csv')),['discharge_m3s']); v={'q':v['discharge_m3s']}
+        title='Prepared WAPDA observations (original CSV unavailable)'
+        f.notes.append('Prepared observations used instead of original station CSV.')
+    # Explicit missing-day gaps, not interpolation.
+    all_days=np.array([d[0]+timedelta(days=i) for i in range((d[-1]-d[0]).days+1)],dtype=object)
+    lookup=dict(zip(d,v['q'])); q=np.array([lookup.get(day,np.nan) for day in all_days]); d=all_days
+    data={'Observed':q}
+    fig,ax=plt.subplots(figsize=(11,3.8)); lines(ax,d,data); ax.set_title(title+' — Besham Qila'); f.save(fig,'daily_discharge')
+    fig,ax=plt.subplots(figsize=(7,4)); monthplot(ax,d,data); ax.set_title('Observed monthly climatology'); f.save(fig,'monthly_climatology')
+    fig,ax=plt.subplots(figsize=(9,4)); yearplot(ax,d,data); ax.set_title('Annual maximum daily observed discharge'); f.save(fig,'annual_maxima')
+    fig,ax=plt.subplots(figsize=(7,4)); x,y=duration(q); ax.plot(x,y,color=COLORS['Observed']); ax.set(xlabel='Exceedance probability (%)',ylabel=Q,title='Observed flow duration curve'); f.save(fig,'flow_duration')
+    fig,ax=plt.subplots(figsize=(9,3.7)); years=sorted({day.year for day in d}); coverage=[100*np.isfinite(q[[day.year==y for day in d]]).sum()/(366 if date(y,12,31).timetuple().tm_yday==366 else 365) for y in years]; ax.bar(years,coverage,color='#568ba4'); ax.set(ylabel='Days with data (%)',ylim=(0,105),title='Observation completeness by calendar year'); ax.xaxis.set_major_locator(MaxNLocator(integer=True)); f.save(fig,'completeness')
+
+
+def hydrology(f):
+    path=f.source(HYDROLOGY/'calibrated/validation_daily.csv')
+    d,v=date_series(read_csv(path),['observed_m3s','uncalibrated_m3s','calibrated_m3s'])
+    if any(not np.isfinite(x).all() for x in v.values()): raise ValueError('Missing model evaluation values')
+    if any(b-a!=timedelta(days=1) for a,b in zip(d,d[1:])): raise ValueError('Model evaluation has date gaps')
+    data=dict(zip(('Observed','Uncalibrated','Calibrated'),v.values()))
+    cut=date.fromisoformat(CONFIG['calibration_end']); boundary=cut+timedelta(days=1)
+    for label in ('Uncalibrated','Calibrated'):
+        fig,ax=plt.subplots(figsize=(12,4)); lines(ax,d,{'Observed':data['Observed'],label:data[label]}); ax.axvline(boundary,color='0.5',ls='--',lw=1); ax.set_title(f'Besham Qila — {label.lower()} versus observed (validation starts {boundary.year})'); f.save(fig,label.lower()+'_hydrograph')
+    for name,mask in [('calibration',d<=cut),('validation',d>cut)]:
+        fig,ax=plt.subplots(figsize=(11,4)); lines(ax,d[mask],{k:v[mask] for k,v in data.items()}); ax.set_title(name.capitalize()+' period'); f.save(fig,name+'_period')
+    fig,ax=plt.subplots(figsize=(8,4)); monthplot(ax,d,data); ax.set_title('Mean monthly discharge'); f.save(fig,'monthly_climatology')
+    fig,ax=plt.subplots(figsize=(9,4)); yearplot(ax,d,data); ax.set_title('Annual maximum daily discharge'); f.save(fig,'annual_maxima')
+    fig,axs=plt.subplots(1,2,figsize=(10,4),sharex=True,sharey=True); upper=max(np.max(v) for v in data.values());
+    for ax,name in zip(axs,('Uncalibrated','Calibrated')):
+        ax.scatter(data['Observed'],data[name],s=5,alpha=.24,color=COLORS[name],rasterized=True); ax.plot([0,upper],[0,upper],'--',color='0.4',lw=1); ax.set(xlabel='Observed (m³/s)',ylabel='Simulated (m³/s)',title=name,xlim=(0,upper*1.02),ylim=(0,upper*1.02)); ax.set_aspect('equal')
+    f.save(fig,'observed_simulated_scatter')
+    fig,ax=plt.subplots(figsize=(7,4));
+    for name,v in data.items():
+        x,y=duration(v); ax.plot(x,y,color=COLORS[name],label=name)
+    ax.set(xlabel='Exceedance probability (%)',ylabel=Q,title='Flow duration curves'); ax.legend(frameon=False); f.save(fig,'flow_duration')
+    fig,ax=plt.subplots(figsize=(9,4)); monthplot(ax,d,{k:data[k]-data['Observed'] for k in ('Uncalibrated','Calibrated')},'Mean bias (m³/s)'); ax.axhline(0,color='.4',lw=.8); ax.set_title('Seasonal discharge bias (simulated − observed)'); f.save(fig,'monthly_bias')
+    fig,ax=plt.subplots(figsize=(10,4)); lines(ax,d,{k:np.cumsum(v)*86400/1e9 for k,v in data.items()},'Cumulative volume (km³)'); ax.set_title('Cumulative outlet discharge volume'); f.save(fig,'cumulative_volume')
+    report=read_json(f.source(HYDROLOGY/'calibrated/validation_report.json'))
+    peaks=report['periods']['full_2006_2019']['calibrated']['annual_peaks']
+    fig,axs=plt.subplots(2,1,figsize=(9,6),sharex=True); years=[p['year'] for p in peaks]
+    for ax,key,ylabel in zip(axs,('relative_error_pct','timing_error_days'),('Peak magnitude error (%)','Peak timing error (days)')):
+        ax.bar(years,[p[key] for p in peaks],color=COLORS['Calibrated']); ax.axhline(0,color='.4',lw=.8); ax.set_ylabel(ylabel)
+    axs[0].set_title('Calibrated annual peaks (simulated − observed)'); axs[1].xaxis.set_major_locator(MaxNLocator(integer=True)); f.save(fig,'peak_errors')
+    fig,axs=plt.subplots(2,2,figsize=(12,7)); lines(axs[0,0],d,{'Observed':data['Observed'],'Calibrated':data['Calibrated']}); axs[0,0].set_title('Daily discharge'); monthplot(axs[0,1],d,data); axs[0,1].set_title('Seasonal climatology'); yearplot(axs[1,0],d,data); axs[1,0].set_title('Annual daily maxima');
+    ax=axs[1,1]; ax.axis('off'); p=report['periods']['full_2006_2019']['calibrated']; ax.text(.04,.95,'Historical calibrated performance\n\n'+f"NSE   {p['nse']:.3f}\nKGE   {p['kge']:.3f}\nBias   {p['bias_pct']:+.2f}%\nPeak magnitude MAE   {p['annual_peak_abs_relative_error_pct']:.2f}%\nPeak timing MAE   {p['annual_peak_mean_abs_timing_error_days']:.1f} days",va='top',fontsize=12); f.save(fig,'historical_summary')
+
+
+def calibration(f):
+    report=read_json(f.source(HYDROLOGY/'calibrated/validation_report.json'))
+    periods=report['periods']; keys=['nse','kge','bias_pct','annual_peak_abs_relative_error_pct']; labels=['NSE','KGE','Bias (%)','Peak magnitude MAE (%)']
+    fig,axs=plt.subplots(2,2,figsize=(9,6)); x=np.arange(2)
+    for ax,k,label in zip(axs.flat,keys,labels):
+        for i,name in enumerate(('uncalibrated','calibrated')):
+            ax.bar(x+(i-.5)*.32,[periods[p][name][k] for p in ('calibration_2006_2012','validation_2013_2019')],width=.32,label=name.capitalize(),color=COLORS[name.capitalize()]);
+        ax.set_xticks(x,['Calibration','Validation']); ax.set_ylabel(label); ax.axhline(0,color='.5',lw=.5)
+    axs[0,0].legend(frameon=False); f.save(fig,'calibration_validation_metrics')
+    path=HYDROLOGY/'calibration/report.json'
+    if not path.is_file(): path=ROOT/'results/hydrology_pre_relocation/calibration/report.json'
+    if not path.is_file():
+        f.notes.append('Calibration search report not found; candidate plots skipped.'); return
+    search=read_json(f.source(path)); cases=search['cases']; selected=search['selection']
+    from .hydrology import SENSITIVITY, COMBINED
+    for tag,names in [('sensitivity',list(SENSITIVITY)),('combined',['precip_070',*COMBINED])]:
+        names=[n for n in names if n in cases]
+        if not names: f.notes.append(f'{tag}: no candidates in report'); continue
+        fig,axs=plt.subplots(1,3,figsize=(12,max(3.8,len(names)*.42)),sharey=True)
+        for ax,k,label in zip(axs,['nse','bias_pct','annual_peak_abs_relative_error_pct'],['NSE','Bias (%)','Peak magnitude MAE (%)']):
+            ax.barh(names,[cases[n][k] for n in names],color=[COLORS['Calibrated'] if n==selected else '#9aa9b6' for n in names]); ax.set_xlabel(label); ax.axvline(0,color='.5',lw=.5)
+        axs[0].invert_yaxis(); fig.suptitle(f'{tag.capitalize()} calibration candidates — 2006–2012; selected: {selected}'); f.save(fig,tag+'_candidates')
+
+
+def grid_geometry(rows):
+    return {(int(r['row']),int(r['col'])):(float(r['longitude']),float(r['latitude']),float(r['cell_area_km2'])) for r in rows}
+
+
+def map_cells(ax, cells, values=None, label=None):
+    rects=[Rectangle((lon-.25,lat-.25),.5,.5) for lon,lat,area in cells.values()]
+    collection=PatchCollection(rects,edgecolor='#6b8797',linewidth=.45,facecolor='#e4edf2' if values is None else None,cmap='viridis')
+    if values is not None: collection.set_array(np.array([values.get(k,0) for k in cells])); ax.figure.colorbar(collection,ax=ax,label=label,shrink=.8)
+    ax.add_collection(collection); ax.autoscale_view(); ax.set_aspect(1/np.cos(np.deg2rad(np.mean([v[1] for v in cells.values()])))); ax.set(xlabel='Longitude (°E)',ylabel='Latitude (°N)'); ax.grid(False)
+    lon,lat=CONFIG['outlet_lon_lat']; station=CONFIG['observation_station']; ax.scatter(lon,lat,marker='*',s=95,color='#ba362a',edgecolor='white',lw=.6,label='Model outlet',zorder=5); ax.scatter(station['longitude'],station['latitude'],marker='x',s=35,color='black',label='WAPDA gauge',zorder=6)
+
+
+def basin(f):
+    cells=grid_geometry(read_csv(f.source(BASIN/'cells.csv'))); routes=read_csv(f.source(BASIN/'routing.csv'))
+    fig,ax=plt.subplots(figsize=(10,5.7)); map_cells(ax,cells)
+    for r in routes:
+        k=int(r['grid_row']),int(r['grid_col']);
+        try: dest=int(r['downstream_row']),int(r['downstream_col'])
+        except ValueError: continue
+        if k in cells and dest in cells and k!=dest:
+            x,y,_=cells[k]; xx,yy,_=cells[dest]; ax.annotate('',(x+.72*(xx-x),y+.72*(yy-y)),(x,y),arrowprops={'arrowstyle':'->','color':'#40657e','lw':.65})
+    ax.set_title(f'Provisional Besham catchment — {len(cells)} cells, {sum(v[2] for v in cells.values()):,.0f} km²'); ax.legend(frameon=False,loc='upper right'); f.save(fig,'catchment_routing')
+    overlap=defaultdict(float)
+    for r in read_csv(f.source(BASIN/'overlap.csv')): overlap[int(r['grid_row']),int(r['grid_col'])]+=float(r['glacier_polygon_area_in_cell_m2'])/1e6
+    fig,ax=plt.subplots(figsize=(10,5.7)); map_cells(ax,cells,{k:100*overlap[k]/v[2] for k,v in cells.items()},'Polygon overlap (% of cell area)'); ax.set_title('RGI 6.2 glacier polygon coverage within model cells'); ax.legend(frameon=False); f.save(fig,'glacier_cover')
+    manifest=read_csv(f.source(MAPS/'manifest.csv')); release=defaultdict(int)
+    for r in manifest: release[int(r['release_row']),int(r['release_col'])]+=1
+    fig,ax=plt.subplots(figsize=(10,5.7)); map_cells(ax,cells,release,'Glaciers assigned per cell'); ax.set_title('Provisional glacier release cells — not verified termini'); ax.legend(frameon=False); f.save(fig,'release_cells')
+    # True outlines from locally available RGI shapefiles, not centroid approximations.
+    try:
+        import geopandas as gpd
+        candidates={r['rgi_id'] for r in read_csv(f.source(BASIN/'candidates.csv'))}; fig,ax=plt.subplots(figsize=(10,5.7)); map_cells(ax,cells)
+        for region in sorted({gid[6:8] for gid in candidates}):
+            paths=[]
+            for root in (ROOT/'data/raw/rgi',ROOT/'.runtime-home/OGGM/rgi'):
+                paths=sorted(root.rglob(f'{region}_rgi62_*.shp'))
+                if paths: break
+            if len(paths)!=1: raise FileNotFoundError(f'Unique local RGI {region} shapefile not available')
+            for ext in ('.shp','.shx','.dbf','.prj'): f.source(paths[0].with_suffix(ext))
+            g=gpd.read_file(paths[0]); g=g[g.RGIId.isin(candidates)].to_crs(4326)
+            if len(g): g.plot(ax=ax,color='#3b82b4',linewidth=0,aspect=None,zorder=2)
+        ax.set_title('RGI glacier outlines intersecting provisional catchment'); ax.legend(frameon=False); f.save(fig,'glacier_outlines')
+    except (FileNotFoundError,ImportError) as exc:
+        plt.close('all'); f.notes.append(f'Glacier outlines skipped: {exc}')
+
+
+def grid_daily(path, variable):
+    """Read exported m³/day maps, preserve dates, sum every release cell."""
+    from netCDF4 import Dataset, num2date
+    with Dataset(path) as nc:
+        t=nc['time']; d=np.array([date(x.year,x.month,x.day) for x in num2date(t[:],t.units,getattr(t,'calendar','standard'))],dtype=object)
+        v=nc[variable]
+        if v.dimensions!=('time','lat','lon') or v.units!='m3 day-1': raise ValueError('Unexpected glacier forcing dimensions or units')
+        a=np.ma.asarray(v[:],dtype='float64')
+        if np.ma.getmaskarray(a).any() or not np.isfinite(a).all() or (a<0).any(): raise ValueError('Missing or invalid glacier forcing')
+        if len(set(d))!=len(d) or any(b-a!=timedelta(days=1) for a,b in zip(d,d[1:])): raise ValueError('Unexpected forcing date axis')
+        return d,np.asarray(a.sum(axis=(1,2)))
+
+
+def glaciers(f):
+    report=read_json(f.source(MAPS/'export_report.json')); rows=read_csv(f.source(MAPS/'manifest.csv'))
+    cells=grid_geometry(read_csv(f.source(BASIN/'cells.csv')))
+    bycell=defaultdict(float)
+    for r in rows: bycell[int(r['release_row']),int(r['release_col'])]+=float(r['scaled_melt_m3'])+float(r['scaled_rain_m3'])
+    fig,ax=plt.subplots(figsize=(10,5.7)); map_cells(ax,cells,{k:v/1e9 for k,v in bycell.items()},'Total exported water (km³)'); ax.set_title('Glacier liquid-water input at provisional release cells, 2005–2019'); ax.legend(frameon=False); f.save(fig,'release_volume_map')
+    fig,ax=plt.subplots(figsize=(6,4)); volumes=[report['exported_m3'][k]/1e9 for k in ('melt','rain')]; ax.bar(['Melt','Rainfall'],volumes,color=[COLORS['Melt'],COLORS['Rainfall']]); ax.set(ylabel='Exported water (km³)',title=f"Glacier forcing — {report['glaciers']:,} glaciers; {report['coverage_percent']:.3f}% area coverage"); f.save(fig,'exported_volume_breakdown')
+    try:
+        d,m=grid_daily(f.source(MAPS/'melt_on_glacier_2005_2019.nc'),'melt_on_glacier'); dr,r=grid_daily(f.source(MAPS/'liq_prcp_on_glacier_2005_2019.nc'),'liq_prcp_on_glacier')
+    except (FileNotFoundError,ImportError) as exc:
+        f.notes.append(f'Daily glacier forcing figures skipped: {exc}'); return
+    if d[0] != date.fromisoformat(CONFIG['start']) or d[-1] != date.fromisoformat(CONFIG['end']): raise ValueError('Glacier forcing date coverage mismatch')
+    for filename in ('melt_on_glacier_2005_2019.nc','liq_prcp_on_glacier_2005_2019.nc'):
+        if f.inputs[str((MAPS/filename).relative_to(ROOT))] != report['output_sha256'][filename]: raise ValueError(f'Glacier forcing checksum differs: {filename}')
+    if not np.array_equal(d,dr): raise ValueError('Melt and rain dates differ')
+    for name,v in [('melt',m),('rain',r)]:
+        if not np.isclose(v.sum(),report['exported_m3'][name],rtol=1e-6,atol=1): raise ValueError(f'{name} map total differs from export report')
+    data={'Melt':m/86400,'Rainfall':r/86400}; label='Liquid-water input (m³/s equivalent)'
+    fig,ax=plt.subplots(figsize=(11,4)); lines(ax,d,data,label); ax.set_title('Daily glacier forcing (before CWatM routing)'); f.save(fig,'daily_glacier_water')
+    fig,ax=plt.subplots(figsize=(7,4)); monthplot(ax,d,data,label); ax.set_title('Monthly glacier forcing climatology'); f.save(fig,'monthly_glacier_water')
+    fig,ax=plt.subplots(figsize=(9,4)); yearplot(ax,d,{'Melt':m,'Rainfall':r},'Annual input (km³)',operation='sum',scale=1e-9); ax.set_title('Annual glacier water input'); f.save(fig,'annual_glacier_water')
+    f.notes.append('Glacier forcing is pre-routing liquid water; not a tagged contribution to outlet discharge. Non-glacier runoff components are not saved by current CWatM settings.')
+
+
+def climate(f):
+    report=read_json(f.source(CLIMATE/'conversion_report.json'))
+    monthly_rows=report['monthly_basin']; keys=sorted(monthly_rows); dates=[date.fromisoformat(k+'-01') for k in keys]
+    fig,axs=plt.subplots(2,1,figsize=(11,6),sharex=True)
+    axs[0].bar(dates,[monthly_rows[k]['precipitation_mm'] for k in keys],width=23,color='#397da2'); axs[0].set(ylabel='Precipitation (mm/month)',title='ERA5 basin-area-weighted monthly climate (before CWatM correction)')
+    axs[1].plot(dates,[monthly_rows[k]['temperature_mean_C'] for k in keys],color='#bd7041'); axs[1].set_ylabel('Mean temperature (°C)'); f.save(fig,'monthly_climate')
+    annual=report['annual_basin']; years=sorted(annual,key=int); x=list(map(int,years))
+    fig,axs=plt.subplots(2,1,figsize=(9,6),sharex=True)
+    axs[0].bar(x,[annual[y]['precipitation_mm'] for y in years],color='#397da2'); axs[0].set(ylabel='Precipitation (mm/year)',title='ERA5 basin-area-weighted annual climate')
+    axs[1].plot(x,[annual[y]['temperature_mean_C'] for y in years],'o-',color='#bd7041'); axs[1].set_ylabel('Mean temperature (°C)'); axs[1].xaxis.set_major_locator(MaxNLocator(integer=True)); f.save(fig,'annual_climate')
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('group',choices=(*GROUPS,'all'),nargs='?',default='all'); p.add_argument('--format',choices=('png','pdf','both'),default='both'); a=p.parse_args()
+    groups=GROUPS if a.group=='all' else (a.group,); errors=[]
+    for group in groups:
+        f=Figures(group,('png','pdf') if a.format=='both' else (a.format,)); status='complete'
+        try: globals()[group](f)
+        except (FileNotFoundError,ImportError) as exc: f.notes.append(str(exc)); status='incomplete'; errors.append(group)
+        except Exception as exc: f.notes.append(f'{type(exc).__name__}: {exc}'); status='failed'; errors.append(group)
+        finally: plt.close('all')
+        if status=='complete' and f.notes: status='complete_with_notes'
+        atomic_json(OUT/group/'figure_manifest.json',dict(status=status,inputs_sha256=f.inputs,figures=f.files,notes=f.notes))
+        print(f'{group}: {status}, {len(f.files)} files',flush=True)
+        for note in f.notes: print('  '+note,flush=True)
+    if errors: sys.exit('Figure groups failed/incomplete: '+', '.join(errors))
+
+if __name__=='__main__': main()
