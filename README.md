@@ -2,7 +2,7 @@
 
 Self-contained historical workflow for the provisional Besham Qila Upper Indus basin, 2005–2019. This release provides a provisional 5-minute historical model by default and preserves the frozen 30-minute scientific implementation and does not require any old scripts, W5E5 data, previous project, or previous environment. Future scenarios are not implemented yet.
 
-## Start from scratch
+## Installation
 
 Requirements: Linux x86_64, system Python 3, Bash, Git, Git LFS, ordinary system libraries, curl, sufficient disk space (the extracted 5-minute data alone occupy about 95 GiB), and access to upstream data services. On Arch install Git LFS if missing (`sudo pacman -S git-lfs`). Place the original user-supplied WAPDA directory at `data/observations/wapda/original/WAPDA/`. Supply your own licensed CDS credentials in `.runtime-home/.cdsapirc` (mode 600). The additional observational archives can be kept under `data/observations/` but are not needed by this historical model.
 
