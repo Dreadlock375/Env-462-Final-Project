@@ -131,7 +131,7 @@ def make_cell_polygons(mask: np.ndarray, lat: np.ndarray, lon: np.ndarray):
     return result
 
 def examine_glaciers(gdf, region: str, cells: list,
-                     *, transformer=None) -> tuple[list[dict], list[dict], dict]:
+                     *, transformer=None, indexed=False) -> tuple[list[dict], list[dict], dict]:
     """Intersect glacier polygons with active cells, retaining uncertain edges.
 
     Areas use a projected equal-area CRS (EPSG:6933) for *spatial fractions*
@@ -144,6 +144,9 @@ def examine_glaciers(gdf, region: str, cells: list,
         transformer = Transformer.from_crs('EPSG:4326', 'EPSG:6933', always_xy=True).transform
     cell_entries = [(r, c, poly.bounds, transform(transformer, poly)) for r, c, poly in cells]
     basin = unary_union([row[3] for row in cell_entries])
+    if indexed:
+        from shapely.strtree import STRtree
+        tree = STRtree([row[2] for row in cells])
     selected = []
     allocation = []
     checked = 0
@@ -178,7 +181,8 @@ def examine_glaciers(gdf, region: str, cells: list,
         bbox = geom.bounds
         cell_count = 0
         sum_cells = 0.0
-        for r, c, cbbox, cpoly in cell_entries:
+        nearby = (cell_entries[int(i)] for i in sorted(tree.query(geom))) if indexed else cell_entries
+        for r, c, cbbox, cpoly in nearby:
             if bbox[2] <= cbbox[0] or bbox[0] >= cbbox[2] or bbox[3] <= cbbox[1] or bbox[1] >= cbbox[3]:
                 continue
             overlap = float(geom_eq.intersection(cpoly).area)
@@ -284,7 +288,7 @@ def trace_besham_mask(mask: np.ndarray, ldd: np.ndarray) -> dict[tuple[int,int],
     return results
 
 def verify_candidate_tables(candidates: list[dict], overlap: list[dict],
-                            mask: np.ndarray) -> tuple[list[dict], dict]:
+                            mask: np.ndarray, *, max_overlap_cells=99) -> tuple[list[dict], dict]:
     """Check every glacier/grid area allocation against polygon intersection output.
 
     Deliberately never converts polygon fractional overlap to melt fraction.
@@ -315,7 +319,7 @@ def verify_candidate_tables(candidates: list[dict], overlap: list[dict],
             raise RoutingScreenError(f'Interior glacier fraction not unity for {gid}')
         if row['membership']=='boundary_crossing' and frac>=1-1e-7:
             raise RoutingScreenError(f'Boundary glacier fraction not smaller than unity for {gid}')
-        n=cell_index(row['overlap_cell_count'],100,'overlap_cell_count')
+        n=cell_index(row['overlap_cell_count'],max_overlap_cells+1,'overlap_cell_count')
         if n<1:
             raise RoutingScreenError(f'Empty glacier overlap {gid}')
         cand[gid]=(row,frac,area,n)
@@ -605,11 +609,89 @@ def prepare_5min_routing():
     print('Prepared corrected 5-minute routing:',destination)
 
 
+def fine_cell_polygons(mask, lat, lon):
+    """Construct 5-minute cells with shared edges to avoid roundoff gaps."""
+    from shapely.geometry import box
+    require(mask.shape == (len(lat), len(lon)), 'Fine mask/coordinates mismatch')
+    require(np.allclose(np.diff(lat), -1/12, rtol=0, atol=2e-8) and
+            np.allclose(np.diff(lon), 1/12, rtol=0, atol=2e-8), 'Unexpected fine spacing')
+    y = lat[0] + 1/24 - np.arange(len(lat)+1)/12
+    x = lon[0] - 1/24 + np.arange(len(lon)+1)/12
+    return [(int(r), int(c), box(x[c], y[r+1], x[c+1], y[r])) for r,c in np.argwhere(mask)]
+
+
+def prepare_5min_inventory():
+    """Rebuild fine glacier membership offline, without modifying coarse outputs."""
+    from netCDF4 import Dataset
+    prepare_5min_routing()
+    routing = ROOT/'data/processed/5min/routing'
+    destination = ROOT/'data/processed/5min/basin'
+    inputs = {name:sha(routing/name) for name in ('report.json','mask.nc','cells.csv','ldd.nc')}
+    paths, sources = {}, {}
+    for region in CONFIG['rgi_regions']:
+        for root in (ROOT/'data/raw/rgi', ROOT/'.runtime-home/OGGM/rgi'):
+            matches = sorted(root.rglob(f'{region}_rgi62_*.shp'))
+            require(len(matches)<=1, f'Ambiguous RGI {region} source')
+            if matches:
+                paths[region] = matches[0]; break
+        require(region in paths, f'RGI62 region {region} missing; acquire RGI inputs first')
+        sources[region] = {ext:sha(paths[region].with_suffix(ext)) for ext in ('.shp','.shx','.dbf','.prj')}
+    if destination.exists():
+        report = read_json(destination/'report.json')
+        require(report['routing_inputs_sha256']==inputs and report['rgi_sources']==sources,
+                'Existing fine inventory provenance mismatch')
+        for name in ('candidates.csv','overlap.csv','release_screen.csv','worklist.csv'):
+            require(sha(destination/name)==report['outputs'][name], f'Fine inventory output changed: {name}')
+        print('Verified existing fine glacier inventory:', destination); return
+    with Dataset(routing/'mask.nc') as ds:
+        lat = np.asarray(ds['lat'][:],float); lon = np.asarray(ds['lon'][:],float)
+        values = np.ma.asarray(ds['mask'][:]); require(not np.ma.getmaskarray(values).any(), 'Masked fine basin')
+        require(np.isin(values,[0,1]).all(), 'Nonbinary fine mask'); mask = np.asarray(values,dtype=bool)
+    require(mask.shape==(1800,4320) and mask[FINE_OUTLET] and mask.sum()==2325, 'Unexpected fine mask')
+    polygons = fine_cell_polygons(mask,lat,lon)
+    bbox = (min(p.bounds[0] for _,_,p in polygons),min(p.bounds[1] for _,_,p in polygons),
+            max(p.bounds[2] for _,_,p in polygons),max(p.bounds[3] for _,_,p in polygons))
+    candidates, overlaps = [], []
+    for region,path in paths.items():
+        c,o,info = examine_glaciers(read_rgi(path,bbox),region,polygons,indexed=True)
+        candidates.extend(c); overlaps.extend(o); print('Fine RGI',region,info,flush=True)
+    candidates.sort(key=lambda r:r['rgi_id']); overlaps.sort(key=lambda r:(r['rgi_id'],int(r['grid_row']),int(r['grid_col'])))
+    screen,counts = verify_candidate_tables(candidates,overlaps,mask,max_overlap_cells=int(mask.sum()))
+    jobs = make_jobs(candidates,screen)
+    require(bool(jobs), 'Empty fine glacier inventory')
+    old = {j['rgi_id'] for j in read_csv(ROOT/'reference/glacier_worklist.csv')}
+    new = {j['rgi_id'] for j in jobs}
+    stage = Path(tempfile.mkdtemp(prefix='.inventory-',dir=destination.parent))
+    try:
+        for name,rows in [('candidates.csv',candidates),('overlap.csv',overlaps),('release_screen.csv',screen),('worklist.csv',jobs)]:
+            write_csv(stage/name,rows)
+        require(inputs=={name:sha(routing/name) for name in inputs}, 'Routing inputs changed during inventory')
+        require(sources=={region:{ext:sha(path.with_suffix(ext)) for ext in sources[region]} for region,path in paths.items()}, 'RGI source changed during inventory')
+        atomic_json(stage/'report.json',dict(status='FINE_GLACIER_INVENTORY_PROVISIONAL', resolution='5min',
+            outlet=list(FINE_OUTLET),cells=int(mask.sum()), bbox_lon_lat=list(bbox), glaciers=len(jobs),
+            overlap_km2=math.fsum(float(c['polygon_overlap_besham_km2_equal_area']) for c in candidates),
+            classification=counts, shared_with_30min=len(new&old), new_relative_to_30min=len(new-old),
+            excluded_relative_to_30min=len(old-new), new_ids=sorted(new-old), excluded_ids=sorted(old-new),
+            reference_omissions_in_fine=sorted(new&set(CONFIG['reference_omissions'])),
+            routing_inputs_sha256=inputs,rgi_sources=sources,outputs={p.name:sha(p) for p in stage.iterdir()},
+            limitations=['Polygon overlap is not a verified glacier terminus or drainage connection.',
+                         'Shared IDs are potential reuse candidates only; water-series provenance not checked.',
+                         'No OGGM production or CWatM simulation performed.']))
+        stage.rename(destination)
+    finally:
+        if stage.exists(): shutil.rmtree(stage)
+    print('Prepared fine glacier inventory:',destination)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fetch-rgi',action='store_true')
     parser.add_argument('--prepare-5min-routing',action='store_true',help='Prepare audited fine-grid routing only; no historical simulation')
+    parser.add_argument('--prepare-5min-inventory',action='store_true',help='Intersect local RGI with audited fine routing mask')
     args=parser.parse_args()
+    if args.prepare_5min_inventory:
+        require(not args.fetch_rgi and not args.prepare_5min_routing, 'Fine inventory is a separate offline stage')
+        prepare_5min_inventory(); return
     if args.prepare_5min_routing:
         require(not args.fetch_rgi, 'Routing-only mode does not acquire RGI')
         prepare_5min_routing(); return

@@ -1,0 +1,111 @@
+{
+  "status": "FINE_HISTORICAL_EVALUATION_COMPLETE_PROVISIONAL",
+  "validation_report_sha256": "1f2f29600647741c4663653b28b16a862281e5e3350583d2697ca1f7f6d8dc40",
+  "selection": "p60_s50_r20",
+  "parameters": {
+    "precipitation_coversion": "51.84",
+    "IceMeltCoef": "0.0035",
+    "manningsN": "2.0"
+  },
+  "periods": {
+    "calibration_2006_2012": {
+      "uncalibrated": {
+        "days": 2557,
+        "nse": 0.3764472070678515,
+        "kge": 0.3588425803818259,
+        "bias_pct": 27.818284635717493,
+        "annual_peak_abs_relative_error_pct": 76.84957294769457,
+        "annual_peak_mean_abs_timing_error_days": 13.142857142857142,
+        "rmse_m3s": 2137.3328050689843
+      },
+      "calibrated": {
+        "days": 2557,
+        "nse": 0.7630335570592685,
+        "kge": 0.7919214771948196,
+        "bias_pct": -16.693798870910804,
+        "annual_peak_abs_relative_error_pct": 14.808551269821965,
+        "annual_peak_mean_abs_timing_error_days": 15.428571428571429,
+        "rmse_m3s": 1317.585970782397
+      }
+    },
+    "validation_2013_2019": {
+      "uncalibrated": {
+        "days": 2556,
+        "nse": 0.3821443238846608,
+        "kge": 0.3857113526866104,
+        "bias_pct": 28.731721222934237,
+        "annual_peak_abs_relative_error_pct": 75.01335276141633,
+        "annual_peak_mean_abs_timing_error_days": 23.857142857142858,
+        "rmse_m3s": 2179.188397405259
+      },
+      "calibrated": {
+        "days": 2556,
+        "nse": 0.76570898413134,
+        "kge": 0.8095135026935157,
+        "bias_pct": -15.364870150628873,
+        "annual_peak_abs_relative_error_pct": 8.017936307091436,
+        "annual_peak_mean_abs_timing_error_days": 14.0,
+        "rmse_m3s": 1341.927568949289
+      }
+    },
+    "full_2006_2019": {
+      "uncalibrated": {
+        "days": 5113,
+        "nse": 0.3793671003853226,
+        "kge": 0.3727087191553047,
+        "bias_pct": 28.276102629404186,
+        "annual_peak_abs_relative_error_pct": 75.93146285455545,
+        "annual_peak_mean_abs_timing_error_days": 18.5,
+        "rmse_m3s": 2158.357970249875
+      },
+      "calibrated": {
+        "days": 5113,
+        "nse": 0.764404447329556,
+        "kge": 0.8012207424190089,
+        "bias_pct": -16.02773459344853,
+        "annual_peak_abs_relative_error_pct": 11.4132437884567,
+        "annual_peak_mean_abs_timing_error_days": 14.714285714285714,
+        "rmse_m3s": 1329.810085969101
+      }
+    }
+  },
+  "pilot": {
+    "cells": 2325,
+    "outlet_upstream_km2": 164417.541512,
+    "GlacierMelt": {
+      "total_m3": 16928663866.851402,
+      "max_cell_day_difference_m3": 0.0
+    },
+    "GlacierRain": {
+      "total_m3": 3134226177.9792686,
+      "max_cell_day_difference_m3": 0.0
+    },
+    "runoff_combination": {
+      "total_m3": 64073726248.32853,
+      "expected_m3": 64073726265.75884,
+      "max_cell_day_difference_m3": 1.99985733628273
+    },
+    "glacier_cover_max_abs_difference": 0.0,
+    "limitations": "Checks runtime import and pre-routing runoff-volume accounting, not the full catchment storage/routing water balance."
+  },
+  "provenance": {
+    "resolution": "5min",
+    "revision": "5baaadd8c4379f4e82956b31c1d4b90d3ebf7e00",
+    "climate": "40192c969649b039f1bde961a4e05fd94c2ce08c8ac48fd57942070b6d41bc1f",
+    "glacier": "141bfda0f4e931ace0e66d98282db8c4e076a7ef2d5d8209c870a43b8d9d3f5a",
+    "routing": "361b2eecedf0d5c3e2d6b04d493aa66ccbf017d6ba16ad60ed30a9f931ba7909",
+    "observations": "10b3e7ef64ef07427f288a837273a7e0e5f3324bd39d6678a2dbb820dfe831f7",
+    "template": "810a128f214713518966fba6555839b74434773f9bbed6fbf47daa437579771b",
+    "implementation": "e33023dfd61ad170b2b678339abc4ced034e3ec617048629af8523a919b7a39f",
+    "landcover_year": 2010
+  },
+  "limitations": [
+    "Fixed glacier geometry and provisional overlap-based release; not verified glacier termini.",
+    "ERA5 remains native 0.25-degree information.",
+    "Ten source omissions; glacier area coverage does not imply discharge coverage.",
+    "Single available fine-grid soil hydraulic set used for forest and nonforest; historical landcover fixed at latest available year no later than 2018.",
+    "Calibration is a compact predefined seven-case search, not proof of optimal parameters.",
+    "Historical evaluation is not independent validation of future flood peaks.",
+    "Pilot checks coupling and pre-routing runoff accounting, not full catchment storage water balance."
+  ]
+}

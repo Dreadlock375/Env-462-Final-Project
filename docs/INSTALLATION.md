@@ -9,6 +9,7 @@ Provide your original WAPDA files in `data/observations/wapda/original/WAPDA/Cle
 ```bash
 bash workflow.sh inputs bootstrap
 bash workflow.sh inputs acquire-static
+bash workflow.sh inputs acquire-static5
 bash workflow.sh test
 bash workflow.sh rebuild-source
 ```
@@ -25,4 +26,4 @@ A complete local ERA5 acquisition is reused. When missing, the existing ECMWF AR
 
 ## Current-project upgrade
 
-Apply the release only after active processes stop. It does not change `project.json`, the numerical glacier driver, physics, basin, coupling, climate or hydrology modules relative to the v2/local-first implementation. The source manifest and lock files are captured from the user's actual configuration. Existing datasets are not included or overwritten. `inputs acquire-static` is a useful local verification command for the current migration. Run `test` and retain the rebuilt validation and regression reports. `rebuild-reference` requires all 5,113 daily calibrated outputs to match the reference within rtol=1e-8, atol=1e-5 m³/s. `rebuild-source` records regression differences for newly acquired data; it is not permission to claim an exact match. Both modes repeat the original calibration search and retain the existing calibration-selection gate.
+Apply the release only after active processes stop. It does not change `project.json`, the numerical glacier driver, physics, basin, coupling, climate or hydrology modules relative to the v2/local-first implementation. The source manifest and lock files are captured from the user's actual configuration. Existing datasets are not included or overwritten. `inputs acquire-static` is a useful local verification command for the current migration. Run `test` and retain the rebuilt validation and regression reports. `rebuild-reference` requires all 5,113 daily calibrated outputs to match the reference within rtol=1e-8, atol=1e-5 m³/s. `rebuild-source --resolution 30min` records regression differences for newly acquired data; it is not permission to claim an exact match. These coarse modes repeat the original calibration search. The default `rebuild-source` now runs the fine model instead. See `RESOLUTIONS.md`.

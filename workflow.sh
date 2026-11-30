@@ -15,26 +15,47 @@ mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$TMPDIR"
 case "${1:-help}" in
   inputs) shift; python3 -m karakoram.setup_inputs "$@" ;;
   rebuild-reference|rebuild-source)
-    mode="$1"
+    mode="$1"; shift
+    resolution=5min
+    [[ "$mode" != rebuild-reference ]] || resolution=30min
+    if [[ "${1:-}" == --resolution ]]; then
+      [[ "$#" -eq 2 ]] || { echo 'Expected --resolution 5min or 30min' >&2; exit 2; }
+      resolution="$2"; shift 2
+    fi
+    [[ "$#" -eq 0 && ( "$resolution" == 5min || "$resolution" == 30min ) ]] || { echo 'Invalid resolution or arguments' >&2; exit 2; }
+    [[ "$mode" != rebuild-reference || "$resolution" == 30min ]] || { echo 'Exact reference replay is available for 30min only; use rebuild-source for 5min' >&2; exit 2; }
     # Validate originals before expensive network or computation.
     python3 -m karakoram.setup_inputs verify-observations
     python3 -m karakoram.setup_inputs bootstrap
     python3 -m karakoram.setup_inputs acquire-static
-    # An explicit request to replay the documented seven omissions and full calibration.
+    if [[ "$resolution" == 5min ]]; then
+      python3 -m karakoram.setup_inputs acquire-static5
+    fi
+    # Native daily preparation still uses the original coarse mask and area for its coarse diagnostic products.
     bash workflow.sh basin --fetch-rgi
     bash workflow.sh observations
-    if ! find data/climate/era5/raw/ecmwf_arco -name COMPLETE.json -print -quit 2>/dev/null | grep -q .; then
+    if [[ ! -f data/climate/era5/processed/daily_2005_2019/conversion_report.json ]] && ! find data/climate/era5/raw/ecmwf_arco -name COMPLETE.json -print -quit 2>/dev/null | grep -q .; then
       bash workflow.sh acquire-climate
     fi
     bash workflow.sh prepare-climate
+    if [[ "$resolution" == 5min ]]; then
+      bash workflow.sh basin --prepare-5min-inventory
+      # Do not rewrite a completed production report: its exact bytes are linked to the existing export.
+      if ! python3 -c 'import json,sys,pathlib; p=pathlib.Path("results/5min/glaciers/historical/production_report.json"); sys.exit(0 if p.is_file() and json.loads(p.read_text())["status"] in ("FINE_GLACIER_PRODUCTION_COMPLETE_PROVISIONAL","FINE_GLACIER_PRODUCTION_ACCEPTED_OMISSIONS_PROVISIONAL") else 1)'; then
+        [[ ! -d data/processed/5min/glacier_forcing ]] || { echo 'Existing fine export with missing/unaccepted production report; inspect before rebuilding' >&2; exit 1; }
+        bash workflow.sh glaciers --resolution 5min --fetch-prepro --accept-known-omissions --prune-gdirs
+      fi
+      bash workflow.sh historical --resolution 5min
+      exit
+    fi
     bash workflow.sh glaciers --fetch-prepro --prune-gdirs --reproduce-omissions
     bash workflow.sh export --accept-omissions
     if [[ "$mode" == rebuild-reference ]]; then
-      bash workflow.sh historical --repeat-calibration --require-reference-match
+      bash workflow.sh historical --resolution 30min --repeat-calibration --require-reference-match
     else
       # Retain comparison report, but distinguish independently reacquired inputs
       # from an exact-byte reference replay. Calibration selection is still checked.
-      bash workflow.sh historical --repeat-calibration
+      bash workflow.sh historical --resolution 30min --repeat-calibration
     fi
     ;;
   basin)
@@ -54,6 +75,11 @@ case "${1:-help}" in
   prepare-climate) shift; "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.prepare_climate "$@" ;;
   glaciers)
     shift
+    if [[ "${1:-}" == --resolution && "${2:-}" == 5min ]]; then
+      shift 2
+      bash run_oggm.sh -m karakoram.fine_glaciers "$@"
+      exit
+    fi
     acquire=(); omit=(); self_test=0
     for arg in "$@"; do
       case "$arg" in
@@ -67,9 +93,54 @@ case "${1:-help}" in
     fi
     bash run_oggm.sh -m karakoram.glaciers "$@"
     ;;
+  historical5)
+    shift
+    [[ "$#" -eq 0 ]] || { echo 'Usage: bash workflow.sh historical5' >&2; exit 2; }
+    mkdir -p archives results/5min
+    exec 9>results/5min/.historical.lock
+    flock -n 9 || { echo 'Another fine historical run is active.' >&2; exit 1; }
+    export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.fine_historical climate
+    bash run_oggm.sh -m karakoram.fine_historical export
+    "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.fine_historical historical
+    bash run_oggm.sh -m karakoram.fine_historical visuals
+    ;;
   export) shift; bash run_oggm.sh -m karakoram.coupling "$@" ;;
-  historical) shift; "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.hydrology "$@" ;;
-  visuals) shift; bash run_oggm.sh -m karakoram.visuals "$@" ;;
+  historical)
+    shift; resolution=5min
+    if [[ "${1:-}" == --resolution ]]; then
+      [[ "$#" -ge 2 ]] || { echo 'Missing resolution' >&2; exit 2; }
+      resolution="$2"; shift 2
+    fi
+    case "$resolution" in
+      5min) bash workflow.sh historical5 "$@" ;;
+      30min) "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.hydrology "$@" ;;
+      *) echo 'Use 5min or 30min' >&2; exit 2 ;;
+    esac ;;
+  release-check)
+    shift
+    [[ "$#" -eq 0 ]] || { echo 'Usage: bash workflow.sh release-check' >&2; exit 2; }
+    bash workflow.sh test
+    python3 -m karakoram.setup_inputs acquire-static5
+    bash workflow.sh historical --resolution 30min --require-reference-match
+    bash workflow.sh historical --resolution 5min
+    python3 -m karakoram.setup_inputs verify-release5
+    ;;
+  visuals)
+    shift
+    resolution=5min
+    if [[ "${1:-}" == --resolution ]]; then
+      [[ "$#" -ge 2 ]] || { echo 'Missing resolution' >&2; exit 2; }
+      resolution="$2"; shift 2
+    fi
+    case "$resolution" in
+      5min)
+        [[ "$#" -eq 0 || ( "$#" -eq 1 && "$1" == all ) ]] || { echo 'Fine visuals supports all; individual coarse groups require --resolution 30min' >&2; exit 2; }
+        bash run_oggm.sh -m karakoram.fine_historical visuals ;;
+      30min) bash run_oggm.sh -m karakoram.visuals "$@" ;;
+      *) echo 'Use 5min or 30min' >&2; exit 2 ;;
+    esac
+    ;;
   test) shift; bash run_oggm.sh -m unittest discover -s tests "$@" ;;
-  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|visuals|test} [options]' ;;
+  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|visuals|test|release-check} [options]' ;;
 esac

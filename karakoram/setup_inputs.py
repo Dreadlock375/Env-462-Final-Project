@@ -392,6 +392,135 @@ def acquire_static():
     print(f'Local CWatM source and {count} spatial files verified.',flush=True)
 
 
+def verify_static5(directory, manifest):
+    """Verify inventory sizes and all historical runtime map hashes."""
+    expected = manifest['files_bytes']
+    require(directory.is_dir() and not directory.is_symlink(), f'Missing or linked fine spatial directory: {directory}')
+    actual = {}
+    for p in directory.rglob('*'):
+        require(not p.is_symlink(), f'Linked fine spatial input: {p}')
+        if p.is_file(): actual[p.relative_to(directory).as_posix()] = p.stat().st_size
+    missing=sorted(expected.keys()-actual.keys()); extra=sorted(actual.keys()-expected.keys())
+    changed=sorted(k for k in expected.keys() & actual.keys() if actual[k]!=expected[k])
+    require(not (missing or extra or changed), f'Fine spatial inventory mismatch: missing={missing}; extra={extra}; size={changed}')
+    for name,digest in manifest['runtime_sha256'].items():
+        require(name in expected and sha(directory/name)==digest, f'Fine runtime map checksum mismatch: {name}')
+    print(f'Fine spatial inventory verified: {len(expected)} sizes, {len(manifest["runtime_sha256"])} runtime SHA-256 hashes.',flush=True)
+
+
+def extract_static5(archive, destination, manifest):
+    """Authenticate source archive, validate ZIP member names, extract atomically."""
+    import zipfile, stat
+    from pathlib import PurePosixPath
+    require(not destination.exists(), f'Fine spatial destination already exists: {destination}')
+    require(sha(archive)==manifest['archive_sha256'], 'Fine archive SHA-256 differs from audited source')
+    expected=manifest['files_bytes']
+    require(shutil.disk_usage(destination.parent).free >= sum(expected.values()) + 8*2**30,
+            'Insufficient free disk for extracted fine archive plus 8 GiB reserve')
+    with tempfile.TemporaryDirectory(prefix='.spatial5-',dir=destination.parent) as tmp:
+        stage=Path(tmp)/'data'; stage.mkdir()
+        with zipfile.ZipFile(archive) as z:
+            members={}
+            for m in z.infolist():
+                p=PurePosixPath(m.filename)
+                require(p.parts and not p.is_absolute() and '..' not in p.parts and '\\' not in m.filename and not stat.S_ISLNK(m.external_attr>>16),f'Unsafe ZIP member: {m.filename}')
+                if m.is_dir(): continue
+                mode=stat.S_IFMT(m.external_attr>>16)
+                require(mode in (0,stat.S_IFREG), f'Nonregular ZIP member: {m.filename}')
+                require(p not in members, f'Duplicate ZIP member: {m.filename}')
+                members[p]=m
+            # Archive may be flat or wrapped in a single top-level folder.
+            roots=[p.parts[:-2] for p in members if p.parts[-2:]==('routing','ldd.nc')]
+            require(len(roots)==1,'Cannot identify unique fine archive root')
+            root=roots[0]; mapped={}
+            for p,m in members.items():
+                require(p.parts[:len(root)]==root,'Unexpected file outside fine archive root')
+                key=PurePosixPath(*p.parts[len(root):]).as_posix()
+                require(key not in mapped,'Duplicate mapped member')
+                mapped[key]=m
+            require({k:m.file_size for k,m in mapped.items()}==expected,'Fine ZIP inventory differs from audit')
+            for key,m in mapped.items():
+                p=stage/key; p.parent.mkdir(parents=True,exist_ok=True)
+                with z.open(m) as src,p.open('xb') as dst: shutil.copyfileobj(src,dst,1024*1024)
+        verify_static5(stage,manifest)
+        require(not destination.exists(),'Fine destination appeared during extraction')
+        stage.rename(destination)
+
+
+def acquire_static5():
+    """Local-first 5-minute acquisition with resumable public FTP and optional mirror."""
+    import fcntl
+    manifest=read_json(ROOT/'config/spatial_5min_manifest.json')
+    dest=owned_target(ROOT/'data/cwatm/spatial/5min')
+    archive=owned_target(ROOT/'archives'/manifest['archive_name'])
+    part=owned_target(archive.with_suffix('.zip.part'))
+    archive.parent.mkdir(parents=True,exist_ok=True); dest.parent.mkdir(parents=True,exist_ok=True)
+    lock=owned_target(archive.parent/'.acquire-static5.lock')
+    with lock.open('a') as f:
+        fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if dest.exists():
+            verify_static5(dest,manifest); return
+        if not archive.exists():
+            require(shutil.which('curl'),'Install curl to acquire the 5-minute archive')
+            require(shutil.disk_usage(dest.parent).free >= sum(manifest['files_bytes'].values())+8*2**30,'Insufficient space even for extracted fine inputs')
+            if not part.exists() or sha(part)!=manifest['archive_sha256']:
+                # This is the publicly documented IIASA read-only data account, not a user credential.
+                sources=[(manifest['source'],['--user','rcwatm:Water1090'])]
+                mirror=os.environ.get('CWATM_5MIN_MIRROR_URL')
+                if mirror:
+                    require(urlsplit(mirror).scheme in ('https','ftps') and urlsplit(mirror).hostname,'Mirror must be an HTTPS or FTPS download URL')
+                    sources.append((mirror,[]))
+                for i,(url,auth) in enumerate(sources):
+                    print('Acquiring fine archive from '+('IIASA public FTP' if i==0 else 'configured mirror')+' (resumable)',flush=True)
+                    rc=subprocess.run(['curl','--fail','--location','--show-error','--retry','3','--retry-delay','5','--connect-timeout','30','--continue-at','-','--proto','=https,ftp,ftps','--proto-redir','=https,ftp,ftps','--output',str(part),*auth,url]).returncode
+                    if rc==0:
+                        require(part.is_file() and sha(part)==manifest['archive_sha256'],'Downloaded archive hash mismatch; preserve .part and investigate, do not extract')
+                        break
+                else: raise RuntimeError('Fine archive download failed; partial file retained for resume')
+            require(sha(part)==manifest['archive_sha256'],'Fine partial archive checksum mismatch')
+            part.rename(archive)
+        extract_static5(archive,dest,manifest)
+        print('Fine spatial archive installed; archive may be deleted after verification:',archive,flush=True)
+
+def verify_release5():
+    """Check both resolutions against their existing reference evidence; no publication."""
+    import math
+    import zipfile
+    expected=read_json(ROOT/'config/historical_5min_reference.json')
+    manifest=read_json(ROOT/'config/spatial_5min_manifest.json')
+    coarse=ROOT/'results/hydrology/calibrated/regression_report.json'
+    fine=ROOT/'results/5min/hydrology/evaluation/validation_report.json'
+    regression=read_json(coarse); actual=read_json(fine)
+    require(regression['daily_match'] is True,'30-minute daily regression failed')
+    require(actual['status']==expected['status'] and actual['selection']==expected['selection'] and actual['parameters']==expected['parameters'],'Fine reference calibration changed')
+    require(actual['provenance']['static_sha256']==manifest['runtime_sha256'],'Fine runtime static input hashes changed')
+    require({k:v for k,v in actual['provenance'].items() if k!='static_sha256'}==expected['provenance'],'Fine historical reference provenance changed')
+    differences={}
+    for name,period in expected['periods'].items():
+        differences[name]={}
+        for case,metrics in period.items():
+            differences[name][case]={}
+            for key,value in metrics.items():
+                got=actual['periods'][name][case][key]
+                require(math.isclose(got,value,rel_tol=1e-9,abs_tol=1e-8),f'Fine reference metric differs: {name}/{case}/{key}')
+                differences[name][case][key]=got-value
+    pilot=actual['pilot']
+    require(pilot['cells']==2325 and math.isclose(pilot['outlet_upstream_km2'],164417.541512,rel_tol=0,abs_tol=1e-6),'Fine pilot catchment changed')
+    require(pilot['GlacierMelt']['max_cell_day_difference_m3']==0 and pilot['GlacierRain']['max_cell_day_difference_m3']==0 and pilot['glacier_cover_max_abs_difference']==0,'Fine runtime glacier check differs')
+    figures=ROOT/'results/5min/figures'
+    fm=read_json(figures/'figure_manifest.json')
+    require(fm['validation_sha256']==sha(fine) and len(fm['figures'])==22,'Fine figure manifest differs')
+    for name,digest in fm['figures'].items():
+        require(Path(name).name==name and sha(figures/name)==digest,f'Fine figure differs: {name}')
+    report=ROOT/'archives/5min_release_check.json'
+    atomic_json(report,dict(status='LOCAL_DUAL_RESOLUTION_REFERENCE_CHECK_PASSED',default_historical_resolution='5min',coarse_regression=regression,fine_selection=actual['selection'],fine_parameters=actual['parameters'],fine_metric_differences=differences,fine_validation_sha256=sha(fine),fine_reference_report_sha256=expected['validation_report_sha256'],figure_count=len(fm['figures'])//2,limitations=['Fine comparison is of reported metrics and provenance, not an independent daily-series reference comparison.','Existing extracted maps checked against 143 sizes and 59 runtime hashes; cold source acquisition not demonstrated by this check.','Historical results are provisional and do not validate future flood projections or full catchment water balance.']))
+    archive=report.with_suffix('.zip')
+    with zipfile.ZipFile(archive.with_suffix('.zip.part'),'w',compression=zipfile.ZIP_DEFLATED) as z:
+        for p in (report,coarse): z.write(p,p.relative_to(ROOT))
+    archive.with_suffix('.zip.part').replace(archive)
+    print('Local dual-resolution reference checks passed:',archive,flush=True)
+
+
 def configure_oggm(internet):
     """Write only project-owned OGGM paths; never depend on a user's old home."""
     home=ROOT/'.runtime-home'; base=home/'OGGM'
@@ -424,16 +553,19 @@ def missing_rgi_regions():
     return missing
 
 
-def glacier_archives(reproduce_omissions):
+def glacier_archives(reproduce_omissions, jobs=None):
     """Use regenerated worklist, not reference output, to select archive groups."""
-    worklist=read_csv(ROOT/'data/processed/basin/worklist.csv')
-    require(len(worklist)==CONFIG['expected_glaciers'],'Unexpected glacier worklist count')
+    if jobs is None:
+        worklist=read_csv(ROOT/'data/processed/basin/worklist.csv')
+        require(len(worklist)==CONFIG['expected_glaciers'],'Unexpected glacier worklist count')
+    else:
+        worklist=jobs
     omissions=set(CONFIG['reference_omissions']) if reproduce_omissions else set()
     url=CONFIG['era5_archive'].rstrip('/')+'/RGI62/b_080/L3/'
     prefixes=sorted({j['rgi_id'][:11] for j in worklist if j['rgi_id'] not in omissions})
     result={}
     for group in prefixes:
-        require(re.fullmatch(r'RGI60-(13|14)\.\d{2}',group),'Invalid archive group')
+        require(re.fullmatch(r'RGI60-(13|14|15)\.\d{2}',group),'Invalid archive group')
         remote=url+group[:8]+'/'+group+'.tar'
         u=urlsplit(remote)
         local=ROOT/'.runtime-home/OGGM/download_cache'/u.netloc/u.path.lstrip('/')
@@ -449,7 +581,7 @@ def auxiliary_present():
     return salem.is_dir() and any(salem.iterdir()) and oggm.is_dir() and any(oggm.iterdir())
 
 
-def prepare_oggm(stage,reproduce_omissions=False,allow_download=False):
+def prepare_oggm(stage,reproduce_omissions=False,allow_download=False, jobs=None):
     """Acquire missing source groups once; computation always uses offline mode.
 
     Does not touch glacier calculations, the worklist or numerical provenance.
@@ -457,7 +589,7 @@ def prepare_oggm(stage,reproduce_omissions=False,allow_download=False):
     before the glacier loop, rather than marking individual glaciers blocked.
     """
     regions=missing_rgi_regions() if stage=='basin' else []
-    archives=glacier_archives(reproduce_omissions) if stage=='glaciers' else {}
+    archives=(glacier_archives(reproduce_omissions) if jobs is None else glacier_archives(reproduce_omissions,jobs)) if stage=='glaciers' else {}
     # Missing or zero-length archives need attention. Existing nonempty TARs
     # are checked by OGGM when extracted; corrupt local files are not silently replaced.
     missing={url:path for url,path in archives.items() if not path.is_file() or not path.stat().st_size}
@@ -499,6 +631,8 @@ def main():
     a=sub.add_parser('migrate');a.add_argument('source',type=Path);a.add_argument('--download-glacier-archives',action='store_true',help='Do not copy cached OGGM archives; download them later')
     sub.add_parser('install-environments')
     sub.add_parser('acquire-static')
+    sub.add_parser('acquire-static5')
+    sub.add_parser('verify-release5')
     sub.add_parser('bootstrap')
     sub.add_parser('verify-observations')
     a=sub.add_parser('prepare-oggm');a.add_argument('stage',choices=['basin','glaciers']);a.add_argument('--download',action='store_true');a.add_argument('--reproduce-omissions',action='store_true')
@@ -508,6 +642,8 @@ def main():
     elif a.mode=='migrate':migrate(a.source,not a.download_glacier_archives)
     elif a.mode=='prepare-oggm':prepare_oggm(a.stage,a.reproduce_omissions,a.download)
     elif a.mode=='acquire-static':acquire_static()
+    elif a.mode=='acquire-static5':acquire_static5()
+    elif a.mode=='verify-release5':verify_release5()
     elif a.mode=='bootstrap':bootstrap()
     elif a.mode=='verify-observations':verify_observations()
     else:install_environments()

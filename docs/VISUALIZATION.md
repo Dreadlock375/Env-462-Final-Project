@@ -2,13 +2,13 @@
 
 Run from the project root with the existing OGGM environment:
 
-    bash workflow.sh visuals all
-    bash workflow.sh visuals observations
-    bash workflow.sh visuals hydrology --format png
-    bash workflow.sh visuals calibration
-    bash workflow.sh visuals basin
-    bash workflow.sh visuals glaciers
-    bash workflow.sh visuals climate
+    bash workflow.sh visuals --resolution 30min all
+    bash workflow.sh visuals --resolution 30min observations
+    bash workflow.sh visuals --resolution 30min hydrology --format png
+    bash workflow.sh visuals --resolution 30min calibration
+    bash workflow.sh visuals --resolution 30min basin
+    bash workflow.sh visuals --resolution 30min glaciers
+    bash workflow.sh visuals --resolution 30min climate
 
 The default output formats are PNG (300 dpi) and PDF. Figures are written to
 `results/figures/<group>/`. The `--format` option accepts `png`, `pdf`, or `both`.
