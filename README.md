@@ -73,7 +73,9 @@ Generate reproducible historical figures from existing results without running
 models or accessing the network:
 
 ```bash
-bash workflow.sh visuals --resolution 30min all
+bash workflow.sh visuals                         # default: 5 minutes, all groups
+bash workflow.sh visuals hydrology --format png   # single fine group
+bash workflow.sh visuals --resolution 30min all   # original coarse toolkit
 ```
 
 See `docs/VISUALIZATION.md` for individual figure groups, input requirements,

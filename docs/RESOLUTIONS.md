@@ -12,7 +12,8 @@ magnitude error only. Do not adjust it against the 2013–2019 holdout.
 | `bash workflow.sh rebuild-reference` | Strict original 30-minute reference replay |
 | `bash workflow.sh historical` | Default fine historical workflow on prepared inputs |
 | `bash workflow.sh historical --resolution 30min --require-reference-match` | Coarse historical evaluation and daily regression |
-| `bash workflow.sh visuals` | Fine figures |
+| `bash workflow.sh visuals` | Full fine figure toolkit (all six groups) |
+| `bash workflow.sh visuals --resolution 5min release` | Compact original release figures and historical review ZIP |
 | `bash workflow.sh visuals --resolution 30min all` | Coarse figures (or select an original figure group) |
 | `bash workflow.sh release-check` | Tests, static verification, both cached evaluations, local reference checks |
 

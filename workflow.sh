@@ -134,10 +134,12 @@ case "${1:-help}" in
       resolution="$2"; shift 2
     fi
     case "$resolution" in
-      5min)
-        [[ "$#" -eq 0 || ( "$#" -eq 1 && "$1" == all ) ]] || { echo 'Fine visuals supports all; individual coarse groups require --resolution 30min' >&2; exit 2; }
-        bash run_oggm.sh -m karakoram.fine_historical visuals ;;
-      30min) bash run_oggm.sh -m karakoram.visuals "$@" ;;
+      5min|30min)
+        if [[ "$resolution" == 5min && "$#" -eq 1 && "$1" == release ]]; then
+          bash run_oggm.sh -m karakoram.fine_historical visuals
+        else
+          bash run_oggm.sh -m karakoram.visuals --resolution "$resolution" "$@"
+        fi ;;
       *) echo 'Use 5min or 30min' >&2; exit 2 ;;
     esac
     ;;

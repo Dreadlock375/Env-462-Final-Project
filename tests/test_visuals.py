@@ -47,3 +47,60 @@ class VisualTests(unittest.TestCase):
                 t=nc.createVariable('time','f8',('time',)); t.units='days since 2005-01-01'; t[:]=[0,1]
                 x=nc.createVariable('melt','f4',('time','lat','lon')); x.units='m3 day-1'; x[:]=[[[1,2],[3,4]],[[2,4],[6,8]]]
             d,q=v.grid_daily(p,'melt'); self.assertEqual(d[1],dt.date(2005,1,2)); np.testing.assert_array_equal(q,[10,20])
+
+    def test_resolution_paths_and_cell_geometry(self):
+        fine=v.Figures('basin',('png',),'5min')
+        coarse=v.Figures('basin',('png',),'30min')
+        self.assertEqual(fine.evaluation,v.ROOT/'results/5min/hydrology/evaluation')
+        self.assertEqual(fine.routing,v.ROOT/'data/processed/5min/routing')
+        self.assertEqual(fine.out,v.ROOT/'results/5min/figures')
+        self.assertEqual(coarse.evaluation,v.HYDROLOGY/'calibrated')
+        self.assertNotEqual(fine.out,coarse.out)
+        for f in (fine,coarse):
+            fig,ax=v.plt.subplots()
+            try:
+                v.plot_map(f,ax,{(1,2):(73.,35.,70.)})
+                vertices=ax.collections[0].get_paths()[0].vertices
+                self.assertAlmostEqual(np.ptp(vertices[:,0]),f.spacing)
+                self.assertAlmostEqual(np.ptp(vertices[:,1]),f.spacing)
+                np.testing.assert_allclose(ax.collections[1].get_offsets()[0],f.outlet)
+            finally: v.plt.close(fig)
+
+    def test_fine_annual_climate_weighted(self):
+        a=v.annual_climate({'2008-01':dict(days=31,precipitation_mm=20,temperature_mean_C=-10),
+                            '2008-02':dict(days=29,precipitation_mm=30,temperature_mean_C=2)})['2008']
+        self.assertEqual(a['precipitation_mm'],50)
+        self.assertAlmostEqual(a['temperature_mean_C'],(-310+58)/60)
+
+    def test_fine_stage_checksum(self):
+        with tempfile.TemporaryDirectory(dir=v.ROOT) as folder:
+            p=Path(folder)/'cells.csv'; p.write_text('example')
+            report=Path(folder)/'report.json'
+            v.atomic_json(report,{'outputs':{p.name:v.sha(p)}})
+            f=v.Figures('basin',('png',),'5min')
+            self.assertEqual(f.verified_source(p,report),p)
+            p.write_text('different')
+            with self.assertRaisesRegex(ValueError,'checksum differs'):
+                f.verified_source(p,report)
+
+    def test_fine_routing_directions(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        a=MagicMock(); a.dimensions=('lat','lon'); a.__getitem__.return_value=np.array([[2,1],[6,5]])
+        dataset=MagicMock(); dataset.__enter__.return_value={'ldd':a,'lat':np.array([35.,35.-1/12]),'lon':np.array([73.,73.+1/12])}
+        cells={(0,0):(73.,35.,70.),(0,1):(73.+1/12,35.,70.),(1,0):(73.,35.-1/12,70.),(1,1):(73.+1/12,35.-1/12,70.)}
+        with patch.dict(sys.modules,{'netCDF4':SimpleNamespace(Dataset=lambda _:dataset)}):
+            self.assertEqual(dict(v.fine_routes('dummy.nc',cells)),{(0,0):(1,0),(0,1):(1,0),(1,0):(1,1)})
+            a.__getitem__.return_value=np.array([[2,0],[6,5]])
+            with self.assertRaisesRegex(ValueError,'Invalid active LDD'):
+                list(v.fine_routes('dummy.nc',cells))
+
+    def test_fine_group_output_does_not_touch_release_manifest(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(v,'ROOT',Path(folder)):
+            f=v.Figures('hydrology',('png',),'5min')
+            f.out.mkdir(parents=True); legacy=f.out/'figure_manifest.json'; legacy.write_text('legacy')
+            fig,ax=v.plt.subplots(); ax.plot([1,2],[2,4]); f.save(fig,'example')
+            self.assertEqual(legacy.read_text(),'legacy')
+            self.assertEqual(f.files,['results/5min/figures/hydrology/example.png'])
+            self.assertGreater((Path(folder)/f.files[0]).stat().st_size,100)

@@ -54,7 +54,10 @@ folders are archived by the existing hydrology runner. If provenance differs,
 the runner stops rather than replacing results. Do not remove a stage without
 first inspecting the reported mismatch. Logs are in the individual
 `results/5min/hydrology/<case>/run.log` files. For figures only use
-`bash workflow.sh visuals --resolution 5min`. The fine historical sequence is now the default for `historical` and `visuals`.
+`bash workflow.sh visuals --resolution 5min` (all six groups, or select one).
+To regenerate the compact original release figures and review ZIP only, use
+`bash workflow.sh visuals --resolution 5min release`. The fine resolution is
+the default for `historical` and `visuals`.
 Use `historical --resolution 30min` and `visuals --resolution 30min all`
 for coarse outputs. `rebuild-reference` retains its strict coarse meaning.
 See `RESOLUTIONS.md` for acquisition, release checks and limitations.
