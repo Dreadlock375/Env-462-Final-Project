@@ -489,10 +489,130 @@ def read_jobs(root=ROOT):
     return jobs
 
 
+# 5-minute routing correction, justified by Khan et al. (2014), Table 2.
+# Global zero-based indices on the audited official 1800 x 4320 grid.
+FINE_OUTLET = (660, 3034)
+PANGONG_EDGE = ((672, 3101), (672, 3100))
+FINE_WINDOW = (25., 42., 65., 85.)  # south, north, west, east
+
+
+def cut_drainage_edge(ldd, area, lat, lon, outlet, source, target):
+    """Make one verified link a pit and prove precisely its upstream cells are removed.
+
+    All indices here are local to the input raster. No source array is modified.
+    """
+    n = build_network(ldd, area, lat, lon)
+    rows, cols = ldd.shape
+    for r, c in (outlet, source, target):
+        require(0 <= r < rows and 0 <= c < cols, 'Cut/outlet outside grid')
+    flat = lambda rc: rc[0]*cols + rc[1]
+    o, s, t = map(flat, (outlet, source, target))
+    require(s != o and n.valid[s] and n.valid[t] and n.downstream[s] == t,
+            'Unexpected source drainage edge')
+    original = upstream_mask(n.downstream, n.valid, o)
+    require(original[s] and original[t], 'Cut is not upstream of outlet')
+    tributary = upstream_mask(n.downstream, n.valid, s)
+    require(not tributary[o], 'Cut would remove outlet')
+    edited = ldd.copy()
+    edited[source] = 5
+    corrected = build_network(edited, area, lat, lon)
+    remain = upstream_mask(corrected.downstream, corrected.valid, o)
+    require(np.array_equal(remain, original & ~tributary), 'Unexpected catchment change')
+    require(np.array_equal(corrected.valid, n.valid), 'Cut changed valid cell set')
+    require(corrected.downstream[s] == -1 and
+            np.count_nonzero(corrected.downstream != n.downstream) == 1,
+            'Cut did not change exactly one downstream link')
+    return edited, original.reshape(ldd.shape), remain.reshape(ldd.shape)
+
+
+def prepare_5min_routing():
+    """Generate the independent 5-minute routing inputs; no 30-minute data changed."""
+    from netCDF4 import Dataset
+    base = ROOT/'data/cwatm/spatial/5min'
+    destination = ROOT/'data/processed/5min/routing'
+    ldd_path = base/'routing/ldd.nc'
+    area_path = base/'landsurface/topo/cellarea.nc'
+    inputs = {str(p.relative_to(ROOT)):sha(p) for p in (ldd_path,area_path)}
+    if destination.exists():
+        report = read_json(destination/'report.json')
+        require(report['status']=='PANGONG_ROUTING_PREPARED_NOT_RUNTIME_TESTED' and
+                report['source_sha256']==inputs and report['cut_source']==list(PANGONG_EDGE[0]) and
+                report['cut_target']==list(PANGONG_EDGE[1]), 'Existing fine routing provenance mismatch')
+        for name in ('ldd.nc','mask.nc','cells.csv','excluded_cells.csv'):
+            require(sha(destination/name)==report['outputs'][name], f'Fine routing output changed: {name}')
+        print('Verified existing 5-minute routing:', destination)
+        return
+    with Dataset(ldd_path) as ds:
+        lat=np.asarray(ds['lat'][:],float); lon=np.asarray(ds['lon'][:],float)
+        require(ds['ldd'].dimensions==('lat','lon') and ds['ldd'].shape==(1800,4320), 'Unexpected 5-minute LDD schema')
+        require(np.allclose(lat,90-(np.arange(1800)+.5)/12,rtol=0,atol=2e-8) and
+                np.allclose(lon,-180+(np.arange(4320)+.5)/12,rtol=0,atol=2e-8), 'Unexpected fine grid coordinates')
+        south,north,west,east=FINE_WINDOW
+        ri=np.flatnonzero((lat>=south)&(lat<=north)); ci=np.flatnonzero((lon>=west)&(lon<=east))
+        rs=slice(ri[0],ri[-1]+1); cs=slice(ci[0],ci[-1]+1)
+        ldd=np.ma.asarray(ds['ldd'][rs,cs]).astype(float).filled(np.nan)
+    with Dataset(area_path) as ds:
+        require(np.array_equal(lat,ds['lat'][:]) and np.array_equal(lon,ds['lon'][:]) and
+                ds['cellarea'].dimensions==('lat','lon') and ds['cellarea'].units=='m2', 'Unexpected area grid or units')
+        area=np.ma.asarray(ds['cellarea'][rs,cs]).astype(float).filled(np.nan)
+    def local(rc): return (int(rc[0]-ri[0]), int(rc[1]-ci[0]))
+    src,tgt=map(local,PANGONG_EDGE); outlet=local(FINE_OUTLET)
+    require(ldd[src]==4, 'Original Pangong LDD is not westward (code 4)')
+    edited,original,remain=cut_drainage_edge(ldd,area,lat[rs],lon[cs],outlet,src,tgt)
+    excluded=original & ~remain
+    for m,count,expected in ((original,2686,190222.692016),(remain,2325,164417.541512),(excluded,361,25805.150504)):
+        require(int(m.sum())==count and abs(float(area[m].sum()/1e6)-expected)<0.01, 'Fine routing differs from audited area/cell count')
+        require(not (m[[0,-1],:].any() or m[:,[0,-1]].any()), 'Catchment touches regional window boundary')
+    for x,y in ((78.437,33.973),(78.7,33.75)):
+        r=int(np.argmin(abs(lat[rs]-y)));c=int(np.argmin(abs(lon[cs]-x)))
+        require(excluded[r,c], 'Pangong lake location not excluded')
+    def cell_records(mask):
+        return [dict(row=int(r+ri[0]),col=int(c+ci[0]),latitude=f'{lat[r+ri[0]]:.10f}',longitude=f'{lon[c+ci[0]]:.10f}',cell_area_km2=f'{area[r,c]/1e6:.7f}') for r,c in np.argwhere(mask)]
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    stage=Path(tempfile.mkdtemp(prefix='.routing-',dir=destination.parent))
+    try:
+        # Preserve the full grid and all original LDD NetCDF metadata. Only one cell is edited.
+        shutil.copyfile(ldd_path,stage/'ldd.nc')
+        with Dataset(stage/'ldd.nc','r+') as ds:
+            ds['ldd'][PANGONG_EDGE[0]]=5
+        with Dataset(stage/'ldd.nc') as ds:
+            reread=np.ma.asarray(ds['ldd'][rs,cs]).astype(float).filled(np.nan)
+            require(np.array_equal(reread,edited,equal_nan=True),'Written LDD differs from audited correction')
+        with Dataset(stage/'mask.nc','w',format='NETCDF4_CLASSIC') as ds:
+            ds.createDimension('lat',len(lat));ds.createDimension('lon',len(lon))
+            for name,values,units in (('lat',lat,'degrees_north'),('lon',lon,'degrees_east')):
+                v=ds.createVariable(name,'f8',(name,));v[:]=values;v.units=units
+            mask=ds.createVariable('mask','i1',('lat','lon'),zlib=True,fill_value=False)
+            mask[:]=0;mask[rs,cs]=remain.astype('int8')
+            mask.long_name='Corrected provisional Besham contributing catchment; 1 = active'
+        write_csv(stage/'cells.csv',cell_records(remain))
+        write_csv(stage/'excluded_cells.csv',cell_records(excluded))
+        require(inputs=={str(p.relative_to(ROOT)):sha(p) for p in (ldd_path,area_path)}, 'Original maps changed during preparation')
+        atomic_json(stage/'report.json',dict(status='PANGONG_ROUTING_PREPARED_NOT_RUNTIME_TESTED',
+            outlet=list(FINE_OUTLET),cut_source=list(PANGONG_EDGE[0]),cut_target=list(PANGONG_EDGE[1]),
+            ldd_before=4,ldd_after=5,grid_shape=[1800,4320],index_convention='zero-based global row/column',
+            original_cells=int(original.sum()),original_km2=float(area[original].sum()/1e6),
+            retained_cells=int(remain.sum()),retained_km2=float(area[remain].sum()/1e6),
+            excluded_cells=int(excluded.sum()),excluded_km2=float(area[excluded].sum()/1e6),
+            citation='Khan et al. (2014), How large is the Upper Indus Basin? doi:10.1016/j.jhydrol.2013.11.028',
+            source_sha256=inputs,outputs={p.name:sha(p) for p in stage.iterdir()},
+            limitations=['Correction is based on published barriers and the audited 5-minute drainage path; subgrid divides remain unresolved.',
+              'Only LDD and basin mask prepared; original ups.nc and other routing parameters not corrected or validated for runtime use.',
+              'No glacier intersection, climate remapping or CWatM runtime test performed.']))
+        stage.rename(destination)
+    finally:
+        if stage.exists():shutil.rmtree(stage)
+    print('Prepared corrected 5-minute routing:',destination)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fetch-rgi',action='store_true')
+    parser.add_argument('--prepare-5min-routing',action='store_true',help='Prepare audited fine-grid routing only; no historical simulation')
     args=parser.parse_args()
+    if args.prepare_5min_routing:
+        require(not args.fetch_rgi, 'Routing-only mode does not acquire RGI')
+        prepare_5min_routing(); return
     if BASIN.exists():
         read_jobs(); print('Verified existing basin:',BASIN); return
     prepare(args.fetch_rgi)
