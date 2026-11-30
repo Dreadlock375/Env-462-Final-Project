@@ -1,10 +1,10 @@
 # Karakoram — historical OGGM–CWatM
 
-Self-contained historical workflow for the provisional Besham Qila Upper Indus basin, 2005–2019. This release preserves the frozen historical scientific implementation and does not require any old scripts, W5E5 data, previous project, or previous environment. Future scenarios are not implemented yet.
+Self-contained historical workflow for the provisional Besham Qila Upper Indus basin, 2005–2019.
 
-## Start from scratch
+## Installation
 
-Requirements: Linux x86_64, system Python 3, Bash, Git, Git LFS, ordinary system libraries, sufficient disk space and access to upstream data services. On Arch install Git LFS if missing (`sudo pacman -S git-lfs`). Place the original user-supplied WAPDA directory at `data/observations/wapda/original/WAPDA/`. Supply your own licensed CDS credentials in `.runtime-home/.cdsapirc` (mode 600). The additional observational archives can be kept under `data/observations/` but are not needed by this historical model.
+Requirements: Linux x86_64, system Python 3, Bash, Git, Git LFS, ordinary system libraries, sufficient disk space and access to upstream data services. Place the original user-supplied WAPDA directory at `data/observations/wapda/original/WAPDA/`. Supply your own licensed CDS credentials in `.runtime-home/.cdsapirc` (mode 600). The additional observational archives can be kept under `data/observations/` but are not needed by this historical model.
 
 From the project root at its permanent absolute path:
 
