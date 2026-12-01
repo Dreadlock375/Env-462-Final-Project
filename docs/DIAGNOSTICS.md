@@ -1,5 +1,7 @@
 # Historical process diagnostics (development only)
 
+**v0.2.5:** these experimental commands are retained to reproduce earlier results; none is a prerequisite for `historical` or `release-check`. See [production](PRODUCTION.md).
+
 The purpose is to investigate the fine-grid discharge deficit without changing
 calibration or the v0.2.0 historical references. The pinned CWatM model is
 instrumented in memory for this separate command; its source checkout and the
@@ -157,3 +159,67 @@ within-cell snow bands and initialization remain unchanged. The inactive halo
 is unchanged. Existing historical results and diagnostic controls are read-only.
 The daily mean and end-of-day discharge are evaluated separately; no automatic
 parameter selection is made. All products are already covered by `.gitignore`.
+
+### Parallel seasonal snow sensitivity (5-minute only)
+
+Use completed T2 (terrain-adjusted, precipitation multiplier 0.70) as the
+control. `bash workflow.sh diagnose --snow --pilot` checks two independent short
+cases (melt coefficient and melt threshold) through 7 January 2006; `bash workflow.sh diagnose --snow
+--jobs auto` then screens six one-factor changes from January 2005 through
+December 2012. The 2005 initialization is unchanged. No candidate is run or
+selected using the 2013–2019 holdout. A fresh later holdout is still desirable.
+The six changes are SnowMeltCoef 0.005/0.006, TempMelt 0/-1 °C, and TempSnow
+0/2 °C. These are exploratory, not independently calibrated physical bounds.
+
+The batch uses `karakoram.parallel` (see `docs/PARALLEL.md`). Each child is a
+separate CWatM process, one BLAS/OpenMP thread, with immutable common inputs
+and its own configuration, log and output directory. The existing diagnostic
+lock prevents overlapping diagnostic workflows. The parent authenticates
+terrain forcing and T2 once before dispatch, checks unchanged inputs and both
+signed and absolute daily water balance residuals, and retains successful
+checkpoints. Restart with the same command to reuse completed cases; at most
+one failed directory per case is preserved. Worker count is a planning estimate,
+not a memory enforcement mechanism. `--jobs 1` is the serial fallback. Avoid
+changing data or running input-producing workflows while diagnostics run.
+
+Outputs live in `results/diagnostics/snow/{pilot,calibration}/`; exchange
+archives `archives/5min_snow_pilot.zip` and `archives/5min_snow_review.zip` are
+ignored. The review contains calibration-only scores, water budgets, simulated
+daily diagnostics and plots (no raw daily WAPDA observations or credentials).
+Both end-of-day and substep-average discharge are scored; no candidate is
+automatically selected or promoted to the frozen historical workflow.
+
+### Consolidated fine-grid refinement
+
+`bash workflow.sh diagnose --refine --jobs auto` runs calibration-only (2006–2012) screening of six combined melt coefficient/threshold cases, followed by three precipitation multipliers (0.675, 0.725, 0.750) for S4 and one promising combined case. The Pareto front uses NSE, KGE, absolute annual and April–June/July–August bias, peak magnitude and timing error; the compute-budget shortlist is ranked by normalized target violations, KGE and case ID. No validation-period candidate is scored. S4 and the first one-year Pareto-ranked case then receive a five-year initialization sensitivity run, unless they are the same case. The workflow reuses completed checksummed cases and stops on any runtime or water-budget failure.
+
+The five-year spin-up prepends a synthetic 2001–2004 sequence consisting of the existing 2005–2008 meteorological and glacier inputs, with matching leap-day calendars; the real 2005–2012 fields remain byte-equivalent as encoded arrays. This is a replay sensitivity test only, not actual historical weather or proof of equilibrium. Only the new replay datasets are written under `data/processed/5min/climate_spinup_replay/`. The frozen terrain forcing, glacier geometry, historical result directories, and prior diagnostic modules are unchanged. The independent snow-cover evaluation and eventual real prehistory/validation remain outstanding.
+
+Results are in `results/diagnostics/refinement/`; the final review is `archives/5min_refinement_review.zip` (aggregates and compact simulated-only daily trajectories, no original WAPDA daily records). Failed cases retain at most one prior failed attempt. Resume with the same command; do not delete successful checkpoints. All generated files are ignored by Git. No new data download, 30-minute run or OGGM recalculation is needed.
+
+### Frozen candidate and private observation review
+
+`bash workflow.sh diagnose --validate` authenticates the completed refinement
+review, freezes `L_C5_p725` (snow melt coefficient 0.005, melt threshold −1°C,
+precipitation multiplier 0.725, five-year replay initialization), rechecks all
+calibration metrics against the local prepared WAPDA observations, and runs
+one full 2001–2019 experiment. The earlier 2001–2004 dates are synthetic
+2005–2008 replay; the original 2005–2019 forcing is preserved. All numerical
+calibration-period diagnostic records must match the completed candidate within
+numerical tolerance before validation is reported. The 2013–2019 evaluation
+is a temporal holdout for this frozen candidate, not a pristine independent
+holdout across the entire development project. No further parameter selection
+is performed. Both discharge conventions are reported, with end-of-day primary
+for historical comparability until the WAPDA reporting definition is verified.
+
+The full replay uses a separate authenticated directory
+`data/processed/5min/climate_spinup_validation/`; completed refinement inputs
+and outputs are not replaced. Results live under
+`results/diagnostics/final_validation/`. The private review package is
+`archives/5min_final_validation_review.zip` and contains paired daily WAPDA and
+simulated discharge, independent calibration score checks, period metrics,
+water balances, provenance and figures. **Do not publish or commit the package
+or the observations.** Existing Git exclusions cover data, results and archives.
+`--observations-only` exports a smaller private supplement without running CWatM;
+it is optional and unnecessary if running the full workflow. Observations beyond
+2019 are not exported or evaluated because forcing ends in 2019.

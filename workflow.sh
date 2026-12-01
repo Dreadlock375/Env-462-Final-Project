@@ -99,7 +99,20 @@ case "${1:-help}" in
     ;;
   historical5)
     shift
-    [[ "$#" -eq 0 ]] || { echo 'Usage: bash workflow.sh historical5' >&2; exit 2; }
+    [[ "$#" -eq 0 || ( "$#" -eq 1 && "${1:-}" == --require-reference-match ) ]] || { echo 'Usage: bash workflow.sh historical5 [--require-reference-match]' >&2; exit 2; }
+    mkdir -p archives results/5min
+    exec 9>results/5min/.historical.lock
+    flock -n 9 || { echo 'Another fine historical run is active.' >&2; exit 1; }
+    export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.fine_historical climate
+    bash run_oggm.sh -m karakoram.fine_historical export
+    "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.production "$@"
+    bash run_oggm.sh -m karakoram.visuals --resolution 5min all
+    ;;
+  historical5-legacy)
+    # Explicit v0.2.0 reproduction only; not part of normal production.
+    shift
+    [[ "$#" -eq 0 ]] || { echo 'Usage: bash workflow.sh historical5-legacy' >&2; exit 2; }
     mkdir -p archives results/5min
     exec 9>results/5min/.historical.lock
     flock -n 9 || { echo 'Another fine historical run is active.' >&2; exit 1; }
@@ -125,10 +138,8 @@ case "${1:-help}" in
     shift
     [[ "$#" -eq 0 ]] || { echo 'Usage: bash workflow.sh release-check' >&2; exit 2; }
     bash workflow.sh test
-    python3 -m karakoram.setup_inputs acquire-static5
-    bash workflow.sh historical --resolution 30min --require-reference-match
-    bash workflow.sh historical --resolution 5min
-    python3 -m karakoram.setup_inputs verify-release5
+    bash workflow.sh historical --resolution 5min --require-reference-match
+    "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.production --verify-release
     ;;
   visuals)
     shift
@@ -140,7 +151,7 @@ case "${1:-help}" in
     case "$resolution" in
       5min|30min)
         if [[ "$resolution" == 5min && "$#" -eq 1 && "$1" == release ]]; then
-          bash run_oggm.sh -m karakoram.fine_historical visuals
+          bash run_oggm.sh -m karakoram.visuals --resolution 5min all
         else
           bash run_oggm.sh -m karakoram.visuals --resolution "$resolution" "$@"
         fi ;;
@@ -153,6 +164,15 @@ case "${1:-help}" in
     if [[ "${1:-}" == --inputs-only ]]; then
       shift
       "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.input_audit "$@"
+    elif [[ "${1:-}" == --validate ]]; then
+      shift
+      "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.final_validation "$@"
+    elif [[ "${1:-}" == --refine ]]; then
+      shift
+      "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.refinement "$@"
+    elif [[ "${1:-}" == --snow ]]; then
+      shift
+      "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.snow "$@"
     elif [[ "${1:-}" == --terrain ]]; then
       shift
       "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.terrain "$@"
@@ -160,5 +180,5 @@ case "${1:-help}" in
       "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.diagnostics "$@"
     fi ;;
   test) shift; bash run_oggm.sh -m unittest discover -s tests "$@" ;;
-  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|visuals|diagnose|test|release-check} [options]' ;;
+  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|historical5-legacy|visuals|diagnose|test|release-check} [options]' ;;
 esac

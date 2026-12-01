@@ -51,9 +51,9 @@ class VisualTests(unittest.TestCase):
     def test_resolution_paths_and_cell_geometry(self):
         fine=v.Figures('basin',('png',),'5min')
         coarse=v.Figures('basin',('png',),'30min')
-        self.assertEqual(fine.evaluation,v.ROOT/'results/5min/hydrology/evaluation')
+        self.assertEqual(fine.evaluation,v.ROOT/'results/5min/production')
         self.assertEqual(fine.routing,v.ROOT/'data/processed/5min/routing')
-        self.assertEqual(fine.out,v.ROOT/'results/5min/figures')
+        self.assertEqual(fine.out,v.ROOT/'results/5min/production/figures')
         self.assertEqual(coarse.evaluation,v.HYDROLOGY/'calibrated')
         self.assertNotEqual(fine.out,coarse.out)
         for f in (fine,coarse):
@@ -111,5 +111,5 @@ class VisualTests(unittest.TestCase):
             f.out.mkdir(parents=True); legacy=f.out/'figure_manifest.json'; legacy.write_text('legacy')
             fig,ax=v.plt.subplots(); ax.plot([1,2],[2,4]); f.save(fig,'example')
             self.assertEqual(legacy.read_text(),'legacy')
-            self.assertEqual(f.files,['results/5min/figures/hydrology/example.png'])
+            self.assertEqual(f.files,['results/5min/production/figures/hydrology/example.png'])
             self.assertGreater((Path(folder)/f.files[0]).stat().st_size,100)

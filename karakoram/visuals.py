@@ -61,11 +61,11 @@ class Figures:
         self.basin = fine/'basin' if self.fine else BASIN
         self.routing = fine/'routing' if self.fine else BASIN
         self.maps = fine/'glacier_forcing' if self.fine else MAPS
-        self.hydrology = ROOT/'results/5min/hydrology' if self.fine else HYDROLOGY
-        self.evaluation = self.hydrology/('evaluation' if self.fine else 'calibrated')
+        self.hydrology = ROOT/'results/5min/production' if self.fine else HYDROLOGY
+        self.evaluation = self.hydrology if self.fine else self.hydrology/'calibrated'
         self.climate_report = fine/'climate/report.json' if self.fine else CLIMATE/'conversion_report.json'
         self.export_report = self.maps/('report.json' if self.fine else 'export_report.json')
-        self.out = ROOT/'results/5min/figures' if self.fine else OUT
+        self.out = self.hydrology/'figures' if self.fine else OUT
         self.spacing = 1/12 if self.fine else .5
         self.outlet = (72.875, 34.9583333333333) if self.fine else CONFIG['outlet_lon_lat']
 
@@ -100,8 +100,8 @@ class Figures:
         folder.mkdir(parents=True,exist_ok=True)
         try:
             if self.fine and self.group != 'observations':
-                if fig._suptitle is None: fig.suptitle('5-minute historical model', fontsize=11)
-                else: fig._suptitle.set_text(fig._suptitle.get_text()+' — 5-minute model')
+                if fig._suptitle is None: fig.suptitle('v0.2.5 — 5-minute historical model', fontsize=11)
+                else: fig._suptitle.set_text(fig._suptitle.get_text()+' — v0.2.5 5-minute model')
             fig.tight_layout()
             for ext in self.formats:
                 path = folder/f'{name}.{ext}'
@@ -157,7 +157,54 @@ def observations(f):
     fig,ax=plt.subplots(figsize=(9,3.7)); years=sorted({day.year for day in d}); coverage=[100*np.isfinite(q[[day.year==y for day in d]]).sum()/(366 if date(y,12,31).timetuple().tm_yday==366 else 365) for y in years]; ax.bar(years,coverage,color='#568ba4'); ax.set(ylabel='Days with data (%)',ylim=(0,105),title='Observation completeness by calendar year'); ax.xaxis.set_major_locator(MaxNLocator(integer=True)); f.save(fig,'completeness')
 
 
+def production_hydrology(f):
+    """Read only the frozen production outputs, with two discharge conventions."""
+    report_path=f.evaluation/'report.json'
+    report=read_json(f.verified_source(f.evaluation/'summary.json',report_path))
+    d,v=date_series(read_csv(f.verified_source(f.evaluation/'daily_paired.csv',report_path)),['observed_m3s','end_of_day_m3s','daily_mean_m3s'])
+    if len(d)!=5113 or any(b-a!=timedelta(days=1) for a,b in zip(d,d[1:])) or any(not np.isfinite(x).all() for x in v.values()): raise ValueError('Incomplete production daily series')
+    data=dict(zip(('Observed','End of day','Daily mean'),v.values()))
+    cut=date.fromisoformat(CONFIG['calibration_end']); boundary=cut+timedelta(days=1)
+    fig,ax=plt.subplots(figsize=(12,4)); lines(ax,d,data);ax.axvline(boundary,color='.5',ls='--');ax.set_title('Frozen historical hydrograph');f.save(fig,'historical_hydrograph')
+    for name,mask in [('calibration',d<=cut),('validation',d>cut)]:
+        fig,ax=plt.subplots(figsize=(11,4)); lines(ax,d[mask],{k:v[mask] for k,v in data.items()});ax.set_title(name.title()+' period');f.save(fig,name+'_period')
+    fig,ax=plt.subplots(figsize=(8,4));monthplot(ax,d,data);ax.set_title('Mean monthly discharge');f.save(fig,'monthly_climatology')
+    fig,ax=plt.subplots(figsize=(9,4));yearplot(ax,d,data);ax.set_title('Annual daily maxima');f.save(fig,'annual_maxima')
+    fig,axs=plt.subplots(1,2,figsize=(10,4),sharex=True,sharey=True); upper=max(np.max(v) for v in data.values())
+    for ax,name in zip(axs,('End of day','Daily mean')):
+        ax.scatter(data['Observed'],data[name],s=5,alpha=.24,rasterized=True);ax.plot([0,upper],[0,upper],'--',color='.4');ax.set(xlabel='Observed (m³/s)',ylabel='Simulated (m³/s)',title=name);ax.set_aspect('equal')
+    f.save(fig,'observed_simulated_scatter')
+    fig,ax=plt.subplots(figsize=(7,4))
+    for name,v in data.items():
+        x,y=duration(v);ax.plot(x,y,label=name)
+    ax.set(xlabel='Exceedance probability (%)',ylabel=Q,title='Flow duration curves');ax.legend();f.save(fig,'flow_duration')
+    fig,ax=plt.subplots(figsize=(8,4));monthplot(ax,d,{k:data[k]-data['Observed'] for k in ('End of day','Daily mean')},'Mean bias (m³/s)');ax.axhline(0,color='.4');ax.set_title('Seasonal bias');f.save(fig,'monthly_bias')
+    fig,ax=plt.subplots(figsize=(10,4));lines(ax,d,{'Simulated daily mean':np.cumsum(data['Daily mean'])*86400/1e9,'Observed (assuming daily mean)':np.cumsum(data['Observed'])*86400/1e9},'Cumulative volume (km³)');ax.set_title('Cumulative discharge; observation convention unconfirmed');f.save(fig,'cumulative_volume')
+    peaks=report['scores']['full']['end_of_day']['annual_peaks'];fig,axs=plt.subplots(2,1,figsize=(9,6),sharex=True)
+    for ax,key,label in zip(axs,('relative_error_pct','timing_error_days'),('Magnitude error (%)','Timing error (days)')):
+        ax.bar([r['year'] for r in peaks],[r[key] for r in peaks]);ax.axhline(0,color='.4');ax.set_ylabel(label)
+    axs[0].set_title('Annual peak errors (end of day)');f.save(fig,'peak_errors')
+    annual=read_csv(f.verified_source(f.evaluation/'annual.csv',report_path));years=[int(r['period']) for r in annual]
+    fig,ax=plt.subplots(figsize=(9,4));lines(ax,years,{k:[float(r[k+'_storage_end_m3'])/1e9 for r in annual] for k in ('snow','groundwater','soil')},'Year-end storage (km³)');ax.axvline(2005.5,ls='--',color='.5');ax.set_title('Storage, including synthetic initialization');f.save(fig,'annual_storage')
+    monthly_rows=[r for r in read_csv(f.verified_source(f.evaluation/'monthly.csv',report_path)) if r['period']>='2006-01']
+    fig,ax=plt.subplots(figsize=(9,4));x=[date.fromisoformat(r['period']+'-01') for r in monthly_rows];lines(ax,x,{'Snow':[float(r['snow_storage_end_m3'])/1e9 for r in monthly_rows]},'Snow water storage (km³)');ax.set_title('Persistent snow accumulation');f.save(fig,'monthly_snow_storage')
+    f.notes.append('WAPDA reporting convention unconfirmed; discharge volumes use simulated daily means. Snow accumulation remains unresolved.')
+
+
+def production_calibration(f):
+    report=read_json(f.verified_source(f.evaluation/'summary.json',f.evaluation/'report.json'))
+    periods=('calibration','validation');keys=('nse','kge','bias_pct','annual_peak_abs_relative_error_pct','annual_peak_mean_abs_timing_error_days','april_june_bias_pct')
+    fig,axs=plt.subplots(2,3,figsize=(11,6));x=np.arange(2)
+    for ax,k,label in zip(axs.flat,keys,('NSE','KGE','Bias (%)','Peak magnitude MAE (%)','Peak timing MAE (days)','April–June bias (%)')):
+        for i,c in enumerate(('end_of_day','daily_mean')):
+            ax.bar(x+(i-.5)*.34,[report['scores'][p][c][k] for p in periods],width=.34,label=c.replace('_',' '))
+        ax.set_xticks(x,['Calibration','Validation']);ax.set_ylabel(label);ax.axhline(0,color='.5',lw=.5)
+    axs[0,0].legend(fontsize=8);f.save(fig,'calibration_validation_metrics')
+    f.notes.append('Frozen candidate L_C5_p725; no production calibration search. Earlier search figures belong to the experimental Git history.')
+
+
 def hydrology(f):
+    if f.fine: return production_hydrology(f)
     path=f.source(f.evaluation/'validation_daily.csv')
     d,v=date_series(read_csv(path),['observed_m3s','uncalibrated_m3s','calibrated_m3s'])
     if any(not np.isfinite(x).all() for x in v.values()): raise ValueError('Missing model evaluation values')
@@ -191,6 +238,7 @@ def hydrology(f):
 
 
 def calibration(f):
+    if f.fine: return production_calibration(f)
     report=read_json(f.source(f.evaluation/'validation_report.json'))
     periods=report['periods']; keys=['nse','kge','bias_pct','annual_peak_abs_relative_error_pct']; labels=['NSE','KGE','Bias (%)','Peak magnitude MAE (%)']
     fig,axs=plt.subplots(2,2,figsize=(9,6)); x=np.arange(2)
@@ -363,8 +411,12 @@ def climate(f):
     axs[1].plot(dates,[monthly_rows[k]['temperature_mean_C'] for k in keys],color='#bd7041'); axs[1].set_ylabel('Mean temperature (°C)'); f.save(fig,'monthly_climate')
     annual=annual_climate(monthly_rows) if f.fine else report['annual_basin']; years=sorted(annual,key=int); x=list(map(int,years))
     fig,axs=plt.subplots(2,1,figsize=(9,6),sharex=True)
-    axs[0].bar(x,[annual[y]['precipitation_mm'] for y in years],color='#397da2'); axs[0].set(ylabel='Precipitation (mm/year)',title='ERA5 basin-area-weighted annual climate')
+    axs[0].bar(x,[annual[y]['precipitation_mm'] for y in years],color='#397da2'); axs[0].set(ylabel='Precipitation (mm/year)',title='ERA5 basin-area-weighted annual climate (before CWatM correction)')
     axs[1].plot(x,[annual[y]['temperature_mean_C'] for y in years],'o-',color='#bd7041'); axs[1].set_ylabel('Mean temperature (°C)'); axs[1].xaxis.set_major_locator(MaxNLocator(integer=True)); f.save(fig,'annual_climate')
+    if f.fine:
+        path=ROOT/'data/processed/5min/climate_terrain/expected_temperature.csv'
+        daily=read_csv(f.verified_source(path,path.parent/'report.json')); dates=np.array([date.fromisoformat(r['date']) for r in daily]); values=np.array([float(r['expected_temperature_C']) for r in daily])
+        fig,ax=plt.subplots(figsize=(9,4)); monthplot(ax,dates,{'Terrain-corrected':values},'Temperature (°C)'); ax.set_title('Terrain-corrected daily temperature climatology'); f.save(fig,'corrected_temperature_climatology')
 
 
 def main():
@@ -377,7 +429,7 @@ def main():
         except Exception as exc: f.notes.append(f'{type(exc).__name__}: {exc}'); status='failed'; errors.append(group)
         finally: plt.close('all')
         if status=='complete' and f.notes: status='complete_with_notes'
-        atomic_json(f.out/group/'figure_manifest.json',dict(resolution=f.resolution,status=status,inputs_sha256=f.inputs,figures=f.files,notes=f.notes))
+        atomic_json(f.out/group/'figure_manifest.json',dict(resolution=f.resolution,status=status,inputs_sha256=f.inputs,figures=f.files,output_sha256={name:sha(ROOT/name) for name in f.files},notes=f.notes))
         print(f'{group}: {status}, {len(f.files)} files',flush=True)
         for note in f.notes: print('  '+note,flush=True)
     if errors: sys.exit('Figure groups failed/incomplete: '+', '.join(errors))

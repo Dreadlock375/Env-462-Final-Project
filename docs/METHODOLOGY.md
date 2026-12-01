@@ -1,5 +1,7 @@
 # Historical methods and limitations
 
+The active v0.2.5 configuration and limitations are described in [PRODUCTION.md](PRODUCTION.md). The following is the original 30-minute methodology retained for historical reference.
+
 The provisional 67-cell CWatM catchment drains to global 0.5-degree row 110, column 505 (34.75 N, 72.75 E). The modeled basin area is approximately 171,171 km², versus 162,393 km² in the WAPDA station metadata. The RGI 6.2 screening intersects regions 13, 14 and 15 with this catchment and produced 13,952 candidates. The catchment and glacier release cells are not independently validated physical watershed boundaries.
 
 ERA5 hourly instant variables are averaged on UTC days (temperature extrema and wind magnitude are evaluated before daily averaging); accumulated variables use hours 01 through the following 00. Specific humidity is calculated from pressure and dewpoint. Native 0.25-degree forcing is area-overlap remapped onto the 14 by 21 regional CWatM grid. Tiny negative shortwave radiation roundoff is screened using the historical 10 J/m² tolerance. The source dataset, geographic extent, period, variables and conversion choices are encoded in the climate modules.
