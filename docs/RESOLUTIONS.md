@@ -15,6 +15,8 @@ magnitude error only. Do not adjust it against the 2013–2019 holdout.
 | `bash workflow.sh visuals` | Full fine figure toolkit (all six groups) |
 | `bash workflow.sh visuals --resolution 5min release` | Compact original release figures and historical review ZIP |
 | `bash workflow.sh visuals --resolution 30min all` | Coarse figures (or select an original figure group) |
+| `bash workflow.sh diagnose --pilot` | Isolated historical process diagnostic integration check |
+| `bash workflow.sh diagnose` | Three-case process and water-balance comparison; see [diagnostics](DIAGNOSTICS.md) |
 | `bash workflow.sh release-check` | Tests, static verification, both cached evaluations, local reference checks |
 
 `historical5` remains a compatible alias for the fine historical sequence.

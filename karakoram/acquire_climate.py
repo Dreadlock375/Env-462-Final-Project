@@ -6,7 +6,7 @@ import argparse, calendar, hashlib, json, os, time
 from pathlib import Path
 import numpy as np
 
-from .common import ROOT
+from .common import ROOT, require
 CDS = ROOT/'data/climate/era5/raw/reanalysis-era5-single-levels'
 OUT = ROOT/'data/climate/era5/raw/ecmwf_arco'
 URL = ('https://arco.datastores.ecmwf.int/cadl-arco-geo-002/arco/'
@@ -34,6 +34,79 @@ def json_write(path, obj):
     tmp=path.with_suffix(path.suffix+'.tmp')
     tmp.write_text(json.dumps(obj,indent=2,sort_keys=True)+'\n')
     os.replace(tmp,path)
+
+# Separate invariant: do not change the hourly acquisition plan or VARS.
+STATIC = ROOT/'data/climate/era5/static/era5_geopotential_025deg.nc'
+STATIC_DATASET = 'reanalysis-era5-single-levels'
+STATIC_REQUEST = {'product_type':['reanalysis'], 'variable':['geopotential'],
+                  'year':['2005'], 'month':['01'], 'day':['01'], 'time':['00:00'],
+                  'area':AREA, 'data_format':'netcdf', 'download_format':'unarchived'}
+
+
+def credentials():
+    """Validate project-local CDS settings without printing secrets."""
+    path = Path(os.environ.get('CDSAPI_RC', str(ROOT/'.runtime-home/.cdsapirc'))).expanduser()
+    try:
+        fields = dict((k.strip(), v.strip()) for k, v in
+                      (line.split(':', 1) for line in path.read_text().splitlines()
+                       if ':' in line and not line.lstrip().startswith('#')))
+    except OSError:
+        fields = {}
+    if not fields.get('url') or not fields.get('key'):
+        raise SystemExit(f'Missing/incomplete CDS credentials: {path}. Supply url and key; see https://cds.climate.copernicus.eu/how-to-api')
+    return fields
+
+
+def validate_static(path):
+    """Require one complete surface geopotential field on the exact native grid."""
+    import xarray as xr
+    with xr.open_dataset(path) as ds:
+        lat = next((n for n in ('latitude','lat') if n in ds.coords), None)
+        lon = next((n for n in ('longitude','lon') if n in ds.coords), None)
+        require(lat is not None and lon is not None, 'Missing geopotential grid coordinates')
+        for name, expected in ((lat,LAT),(lon,LON)):
+            a = np.asarray(ds[name].values)
+            require(a.ndim==1 and a.shape==expected.shape and np.allclose(np.sort(a),np.sort(expected),rtol=0,atol=1e-5), 'Unexpected geopotential grid: '+name)
+        names = [n for n in ('z','geopotential') if n in ds.data_vars]
+        require(len(names)==1, 'Expected exactly one surface geopotential field')
+        v = ds[names[0]]
+        require(lat in v.dims and lon in v.dims and v.ndim in (2,3) and v.size==len(LAT)*len(LON), 'Expected a single static geopotential field')
+        units = str(v.attrs.get('units','')).lower().replace(' ','').replace('**','^')
+        require(units in ('m^2s^-2','m2s-2','m^2/s^2','m2/s2','m^2s-2','m2s^-2'), 'Unexpected geopotential units')
+        require(np.isfinite(v.values).all(), 'Missing/nonfinite geopotential values')
+        return {'variable':names[0], 'units':v.attrs['units'], 'shape':list(v.shape)}
+
+
+def acquire_static():
+    """Acquire and authenticate the invariant independently of hourly data."""
+    import fcntl
+    STATIC.parent.mkdir(parents=True,exist_ok=True)
+    require(not STATIC.is_symlink() and STATIC.resolve().is_relative_to(ROOT), 'Static input must be project-local')
+    meta = STATIC.with_suffix('.request.json')
+    partial = STATIC.with_suffix('.nc.part')
+    with (STATIC.parent/'.acquisition.lock').open('a') as lock:
+        try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError: raise SystemExit('Another static ERA5 acquisition is running.')
+        expected = {'dataset':STATIC_DATASET,'request':STATIC_REQUEST}
+        if STATIC.exists():
+            require(meta.is_file(), f'Unverified existing static input: {STATIC}; preserve it separately before reacquiring.')
+            info=json.loads(meta.read_text())
+            require(all(info.get(k)==v for k,v in expected.items()) and info.get('sha256')==sha(STATIC) and info.get('size_bytes')==STATIC.stat().st_size, 'Static ERA5 provenance mismatch; preserve existing input and investigate.')
+            validate_static(STATIC)
+            print('Verified cached ERA5 surface geopotential:',STATIC,flush=True)
+            return
+        settings=credentials()
+        import cdsapi
+        partial.unlink(missing_ok=True)
+        try:
+            cdsapi.Client(url=settings['url'],key=settings['key']).retrieve(STATIC_DATASET,STATIC_REQUEST,str(partial))
+            field=validate_static(partial)
+            json_write(meta,{**expected,**field,'size_bytes':partial.stat().st_size,'sha256':sha(partial)})
+            os.replace(partial,STATIC)
+            print('Saved ERA5 surface geopotential:',STATIC,flush=True)
+        finally:
+            partial.unlink(missing_ok=True)
+
 
 def cds_valid(y,m,boundary=False):
     stem=f'era5_single_levels_{y:04d}_{m:02d}'+('_boundary00' if boundary else '')
@@ -110,8 +183,12 @@ def runs(idx,chunk):
         yield slice(int(use[0]),int(use[-1])+1),use
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--plan',action='store_true'); args=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('--plan',action='store_true'); modes=p.add_mutually_exclusive_group(); modes.add_argument('--static-only',action='store_true'); modes.add_argument('--hourly-only',action='store_true'); args=p.parse_args()
+    if args.plan and args.static_only: p.error('--plan describes hourly acquisition only')
     if Path.cwd() != ROOT: raise SystemExit('Run from project root.')
+    if not args.plan and not args.hourly_only:
+        acquire_static()
+    if args.static_only: return
     # Ensure ecCodes works before deciding which existing files to skip.
     from eccodes import codes_grib_new_from_file
     if (ROOT/'data/climate/era5/raw').is_symlink():
@@ -139,7 +216,7 @@ def run(args):
         json_write(dest/'COMPLETE.json',{'plan':ident,'tiles':[],'reused_cds':reused,'hours':0,'spatial_points':len(LAT)*len(LON),'variables':list(VARS)})
         print('All required hours already available in CDS.'); return
     import xarray as xr
-    key=next(line.split(':',1)[1].strip() for line in Path(os.environ.get('CDSAPI_RC',str(Path.home()/'.cdsapirc'))).read_text().splitlines() if line.startswith('key:'))
+    key=credentials()['key']
     ds=xr.open_zarr(URL,consolidated=True,chunks=None,storage_options={'headers':{'Authorization':f'Bearer {key}'}})
     assert set(VARS)<=set(ds.data_vars), 'Missing ARCO variables'
     t=np.asarray(ds.time.values).astype('datetime64[h]'); yi=np.array([np.where(ds.latitude.values==v)[0].item() for v in LAT]); xi=np.array([np.where(ds.longitude.values==v)[0].item() for v in LON])

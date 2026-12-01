@@ -34,8 +34,11 @@ case "${1:-help}" in
     # Native daily preparation still uses the original coarse mask and area for its coarse diagnostic products.
     bash workflow.sh basin --fetch-rgi
     bash workflow.sh observations
+    if [[ "$resolution" == 5min ]]; then
+      bash workflow.sh acquire-climate --static-only
+    fi
     if [[ ! -f data/climate/era5/processed/daily_2005_2019/conversion_report.json ]] && ! find data/climate/era5/raw/ecmwf_arco -name COMPLETE.json -print -quit 2>/dev/null | grep -q .; then
-      bash workflow.sh acquire-climate
+      bash workflow.sh acquire-climate --hourly-only
     fi
     bash workflow.sh prepare-climate
     if [[ "$resolution" == 5min ]]; then
@@ -143,6 +146,18 @@ case "${1:-help}" in
       *) echo 'Use 5min or 30min' >&2; exit 2 ;;
     esac
     ;;
+  diagnose)
+    shift
+    export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    if [[ "${1:-}" == --inputs-only ]]; then
+      shift
+      "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.input_audit "$@"
+    elif [[ "${1:-}" == --terrain ]]; then
+      shift
+      "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.terrain "$@"
+    else
+      "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.diagnostics "$@"
+    fi ;;
   test) shift; bash run_oggm.sh -m unittest discover -s tests "$@" ;;
-  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|visuals|test|release-check} [options]' ;;
+  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|visuals|diagnose|test|release-check} [options]' ;;
 esac

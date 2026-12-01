@@ -90,11 +90,20 @@ class VisualTests(unittest.TestCase):
         a=MagicMock(); a.dimensions=('lat','lon'); a.__getitem__.return_value=np.array([[2,1],[6,5]])
         dataset=MagicMock(); dataset.__enter__.return_value={'ldd':a,'lat':np.array([35.,35.-1/12]),'lon':np.array([73.,73.+1/12])}
         cells={(0,0):(73.,35.,70.),(0,1):(73.+1/12,35.,70.),(1,0):(73.,35.-1/12,70.),(1,1):(73.+1/12,35.-1/12,70.)}
-        with patch.dict(sys.modules,{'netCDF4':SimpleNamespace(Dataset=lambda _:dataset)}):
+        # Do not roll back unrelated modules imported while the mock is active.
+        missing = object()
+        previous = sys.modules.get('netCDF4', missing)
+        sys.modules['netCDF4'] = SimpleNamespace(Dataset=lambda _:dataset)
+        try:
             self.assertEqual(dict(v.fine_routes('dummy.nc',cells)),{(0,0):(1,0),(0,1):(1,0),(1,0):(1,1)})
             a.__getitem__.return_value=np.array([[2,0],[6,5]])
             with self.assertRaisesRegex(ValueError,'Invalid active LDD'):
                 list(v.fine_routes('dummy.nc',cells))
+        finally:
+            if previous is missing:
+                sys.modules.pop('netCDF4', None)
+            else:
+                sys.modules['netCDF4'] = previous
 
     def test_fine_group_output_does_not_touch_release_manifest(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(v,'ROOT',Path(folder)):
