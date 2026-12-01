@@ -51,9 +51,9 @@ class VisualTests(unittest.TestCase):
     def test_resolution_paths_and_cell_geometry(self):
         fine=v.Figures('basin',('png',),'5min')
         coarse=v.Figures('basin',('png',),'30min')
-        self.assertEqual(fine.evaluation,v.ROOT/'results/5min/hydrology/evaluation')
+        self.assertEqual(fine.evaluation,v.ROOT/'results/5min/production')
         self.assertEqual(fine.routing,v.ROOT/'data/processed/5min/routing')
-        self.assertEqual(fine.out,v.ROOT/'results/5min/figures')
+        self.assertEqual(fine.out,v.ROOT/'results/5min/production/figures')
         self.assertEqual(coarse.evaluation,v.HYDROLOGY/'calibrated')
         self.assertNotEqual(fine.out,coarse.out)
         for f in (fine,coarse):
@@ -90,11 +90,20 @@ class VisualTests(unittest.TestCase):
         a=MagicMock(); a.dimensions=('lat','lon'); a.__getitem__.return_value=np.array([[2,1],[6,5]])
         dataset=MagicMock(); dataset.__enter__.return_value={'ldd':a,'lat':np.array([35.,35.-1/12]),'lon':np.array([73.,73.+1/12])}
         cells={(0,0):(73.,35.,70.),(0,1):(73.+1/12,35.,70.),(1,0):(73.,35.-1/12,70.),(1,1):(73.+1/12,35.-1/12,70.)}
-        with patch.dict(sys.modules,{'netCDF4':SimpleNamespace(Dataset=lambda _:dataset)}):
+        # Do not roll back unrelated modules imported while the mock is active.
+        missing = object()
+        previous = sys.modules.get('netCDF4', missing)
+        sys.modules['netCDF4'] = SimpleNamespace(Dataset=lambda _:dataset)
+        try:
             self.assertEqual(dict(v.fine_routes('dummy.nc',cells)),{(0,0):(1,0),(0,1):(1,0),(1,0):(1,1)})
             a.__getitem__.return_value=np.array([[2,0],[6,5]])
             with self.assertRaisesRegex(ValueError,'Invalid active LDD'):
                 list(v.fine_routes('dummy.nc',cells))
+        finally:
+            if previous is missing:
+                sys.modules.pop('netCDF4', None)
+            else:
+                sys.modules['netCDF4'] = previous
 
     def test_fine_group_output_does_not_touch_release_manifest(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(v,'ROOT',Path(folder)):
@@ -102,5 +111,5 @@ class VisualTests(unittest.TestCase):
             f.out.mkdir(parents=True); legacy=f.out/'figure_manifest.json'; legacy.write_text('legacy')
             fig,ax=v.plt.subplots(); ax.plot([1,2],[2,4]); f.save(fig,'example')
             self.assertEqual(legacy.read_text(),'legacy')
-            self.assertEqual(f.files,['results/5min/figures/hydrology/example.png'])
+            self.assertEqual(f.files,['results/5min/production/figures/hydrology/example.png'])
             self.assertGreater((Path(folder)/f.files[0]).stat().st_size,100)

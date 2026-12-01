@@ -1,0 +1,179 @@
+{
+  "version": "0.2.5",
+  "candidate": "L_C5_p725",
+  "parameters": {
+    "precipitation_coversion": "62.6400",
+    "IceMeltCoef": "0.0035",
+    "manningsN": "2.0",
+    "SnowMeltCoef": "0.005",
+    "TempMelt": "-1.0",
+    "TempSnow": "1.0"
+  },
+  "start": "2001-01-01",
+  "end": "2019-12-31",
+  "evaluation_start": "2006-01-01",
+  "calibration_end": "2012-12-31",
+  "days": 5113,
+  "simulation_days": 6939,
+  "terrain_provenance": {
+    "frozen": {
+      "climate": "40192c969649b039f1bde961a4e05fd94c2ce08c8ac48fd57942070b6d41bc1f",
+      "glacier": "141bfda0f4e931ace0e66d98282db8c4e076a7ef2d5d8209c870a43b8d9d3f5a",
+      "routing": "361b2eecedf0d5c3e2d6b04d493aa66ccbf017d6ba16ad60ed30a9f931ba7909",
+      "observations": "10b3e7ef64ef07427f288a837273a7e0e5f3324bd39d6678a2dbb820dfe831f7",
+      "template": "810a128f214713518966fba6555839b74434773f9bbed6fbf47daa437579771b",
+      "revision": "5baaadd8c4379f4e82956b31c1d4b90d3ebf7e00",
+      "landcover_year": 2010
+    },
+    "static_manifest": "820a37042d82754b126b2fed75f6b9459753ded3d42d23b92dd5250bf66e9612",
+    "geopotential": "a08ba3435d56d240c4a4a5db8016b3ff8e71783427c4ab2be6034675ab6a3c15",
+    "geopotential_manifest": "4f9dfa1e91cd914c79bf69742c3cb486c2a90c1345ca052ea12531a4a748a9ae",
+    "native": "51659649395762d4dae98ce2c58529ccf482c0a1f6ccd3030867a72448ed236b",
+    "implementation": "83f4fa417b36ceccb33299fc870f4229be845b8c15c453a354d0dced6695b26a",
+    "diagnostics": "1333ddc3de9881afe9af31058b310db09c6615da4dd36d52620b25878f02ca4e",
+    "runner": "1f4350d4ded85201b3715ef0c43424781b96510a8a74bb9007aaa5a57e3536c9",
+    "lapse_K_per_m": 0.0065
+  },
+  "terrain_report_sha256": "60bf1313c8660bc9f8206466750b2b5445e1ac6ef10298f648fe9d9057058a89",
+  "replay_report_sha256": "3b3ccb7242ba152b82b06dfcb590596485a1d97d154aa165738c10ad154607d2",
+  "replay_source_sha256": {
+    "era5_pr_daily_2005_2019.nc": "4f94e5112c83d6d09fa988341585ba9625788af55c38238edf7acf5812f74d1e",
+    "era5_tas_daily_2005_2019.nc": "97f2ce3a8a49447137c6d1b6995344bdba43bd779a875b866f3629e7b087c134",
+    "era5_tasmin_daily_2005_2019.nc": "ee7fc1305431952ab8f3cfd8abee8a8dceaf65b44edc4965297de081802f1df4",
+    "era5_tasmax_daily_2005_2019.nc": "b82f502698e9e462f25d541c39886b7c45c9650692552a5adaba9a62df7e0522",
+    "era5_ps_daily_2005_2019.nc": "0af7021b18f4685b7a83639af74f238743a1b8da5b8f261523d9e5db35d3414a",
+    "era5_huss_daily_2005_2019.nc": "5e40725a1e2f6816a0c622ed7b6826609c4efc184867d98a5c8cd56edb551af3",
+    "era5_sfcwind_daily_2005_2019.nc": "b21b934e4033174ef13149d22f3e1b22dda96c090333f58e499202a209a740d1",
+    "era5_rsds_daily_2005_2019.nc": "3dbad59a7f6d12ab17fdf8bedd997c084c12c13d0e62b6e5f29ab825f71bc9b1",
+    "era5_rlds_daily_2005_2019.nc": "6ab361650ad82cb56bc29e5aa65ed8e27f6bd9349c1ce88e93659a601f2ec3f5",
+    "melt_on_glacier_2005_2019.nc": "d63a9d4458fc0dddb9615a6b6e13d8a73583a64d72f894d5aaae3f8bf7bc3dc5",
+    "liq_prcp_on_glacier_2005_2019.nc": "ff51a8ff04ac3a95b03dcce2b40635ee9ff04e8690ab81a7e394a5f1eec21aec",
+    "glacier_cover_fraction_2005_2019.nc": "dd2143aa9f068f9cfb4fc2d30e748a763c269891e5f17cc49cb67bc64d2f763d"
+  },
+  "replay_output_sha256": {
+    "era5_ps_daily_2005_2019.nc": "9878d54af05e3fd08b5544f858a9c86740647b00f81a094e22dd2277d5218795",
+    "liq_prcp_on_glacier_2005_2019.nc": "4a62bbfc2e909a1ad77840fdb0eaaad0eed9580be171fca94d7fb062e3aba4af",
+    "era5_pr_daily_2005_2019.nc": "2fa93fc25992ef512619b6205ee4fce4819356b80f4ad72ca7c4b6e1af1f01bc",
+    "era5_huss_daily_2005_2019.nc": "1b297237a26dfba3b2002636f5013b28c5064fbccff021f400c2029e4f39d4c0",
+    "era5_sfcwind_daily_2005_2019.nc": "228a855c2032fdaab2accac887c627f7163a00973e3473247b3698d15013aff4",
+    "era5_tasmax_daily_2005_2019.nc": "6d486cd748a4f15fb4f0ab027e77cd0542fb95f5ac2a3edda1977aa2cccd4a62",
+    "era5_tasmin_daily_2005_2019.nc": "4bab669e4b225d7faa38ef21073c9466e5d449731e3f2994386a277011546191",
+    "era5_rsds_daily_2005_2019.nc": "2d98fcc5df114aa054b4574a41c2b3c793154f8767158a3f6aadf6941119d98f",
+    "era5_tas_daily_2005_2019.nc": "1e46a3e537dc9b67f626151ad7086f59d9481381ae4c84186de8887106685d82",
+    "era5_rlds_daily_2005_2019.nc": "09f84866deeb16c2cb7453b4d3e61ddb368cbc086f01e77fb535009e68342d56",
+    "melt_on_glacier_2005_2019.nc": "38ebc1205c1f14bc2311a77695de43a7cee5024da4330aece40945ce1f0e0812",
+    "glacier_cover_fraction_2005_2019.nc": "3a69f269fe388b48acd58cfa99a4c9da652bfdbe4e0c39e6da3eee1c628b4874"
+  },
+  "validated_run_report_sha256": "0b549649136112e32e2b2cd24cd32ab655af91c649366e06986d34aeabcf5ec7",
+  "simulation_output_sha256": {
+    "budget_daily.csv": "5a37d08d27910ce2afa975b868fd4be8d0dc0e41fda004c3377f2983972e4518",
+    "discharge_daily.csv": "b276b0833a6ae89149eb84ce1ff8e45e2d9997124da6538bc3a8199518fb41d0"
+  },
+  "daily_series_sha256": {
+    "end_of_day_m3s": "b6d7a31c7aa80701f191628dfcc52af7bb66b5823def683b2e34e3e6a98cc7c2",
+    "daily_mean_m3s": "508d2ccbe63c4a549ee43f36f810d89daf0b4ed308633232898a5869c1e5c9dc"
+  },
+  "observation_fingerprint": {
+    "days": 5113,
+    "encoding": "chronological little-endian IEEE 754 binary64 discharge in m3/s",
+    "sha256": "556ef8bde011789330f1cedb61cc43ad19fe6ac31125bfd85fc3d80795479135"
+  },
+  "metrics": {
+    "calibration": {
+      "end_of_day": {
+        "nse": 0.8257919655030292,
+        "kge": 0.8712600324812177,
+        "bias_pct": -1.115716019203128,
+        "rmse_m3s": 1129.7169052436057,
+        "april_june_bias_pct": -23.951018241652555,
+        "may_bias_pct": -37.43791406664931,
+        "june_bias_pct": -19.633840930190026,
+        "july_august_bias_pct": 11.87112475578289,
+        "annual_peak_abs_relative_error_pct": 16.19840013928613,
+        "annual_peak_mean_abs_timing_error_days": 9.428571428571429
+      },
+      "daily_mean": {
+        "nse": 0.8132550010977088,
+        "kge": 0.8681883582835775,
+        "bias_pct": -1.1208590878322489,
+        "rmse_m3s": 1169.661047921083,
+        "april_june_bias_pct": -24.83505346035464,
+        "may_bias_pct": -38.31884689574632,
+        "june_bias_pct": -20.651598611565746,
+        "july_august_bias_pct": 11.764643778176298,
+        "annual_peak_abs_relative_error_pct": 16.19491696237476,
+        "annual_peak_mean_abs_timing_error_days": 9.428571428571429
+      }
+    },
+    "validation": {
+      "end_of_day": {
+        "nse": 0.8270585390374585,
+        "kge": 0.8935257115486177,
+        "bias_pct": -1.578043804015028,
+        "rmse_m3s": 1152.9243701542166,
+        "april_june_bias_pct": -30.280594672826034,
+        "may_bias_pct": -41.78632171227351,
+        "june_bias_pct": -30.56190237880244,
+        "july_august_bias_pct": 9.731551422474016,
+        "annual_peak_abs_relative_error_pct": 9.144157712502363,
+        "annual_peak_mean_abs_timing_error_days": 9.857142857142858
+      },
+      "daily_mean": {
+        "nse": 0.8177788532388105,
+        "kge": 0.890433824247802,
+        "bias_pct": -1.5813054342009192,
+        "rmse_m3s": 1183.4519926735995,
+        "april_june_bias_pct": -31.063414791083034,
+        "may_bias_pct": -42.54811045730512,
+        "june_bias_pct": -31.450428687135012,
+        "july_august_bias_pct": 9.612045937750956,
+        "annual_peak_abs_relative_error_pct": 9.331032176179699,
+        "annual_peak_mean_abs_timing_error_days": 10.142857142857142
+      }
+    },
+    "full": {
+      "end_of_day": {
+        "nse": 0.8264413170039021,
+        "kge": 0.8833018508597952,
+        "bias_pct": -1.3474365149993006,
+        "rmse_m3s": 1141.377354028304,
+        "april_june_bias_pct": -27.13489245911107,
+        "may_bias_pct": -39.503079558845336,
+        "june_bias_pct": -25.26464846994744,
+        "july_august_bias_pct": 10.781511363007379,
+        "annual_peak_abs_relative_error_pct": 12.671278925894248,
+        "annual_peak_mean_abs_timing_error_days": 9.642857142857142
+      },
+      "daily_mean": {
+        "nse": 0.8155717886895618,
+        "kge": 0.8801756235268667,
+        "bias_pct": -1.3516365993146873,
+        "rmse_m3s": 1176.575377758752,
+        "april_june_bias_pct": -27.968014926821226,
+        "may_bias_pct": -40.327427938860424,
+        "june_bias_pct": -26.215818221421184,
+        "july_august_bias_pct": 10.668397437996058,
+        "annual_peak_abs_relative_error_pct": 12.762974569277231,
+        "annual_peak_mean_abs_timing_error_days": 9.785714285714286
+      }
+    }
+  },
+  "targets": {
+    "nse": 0.8,
+    "kge": 0.85,
+    "bias_pct": 5.0,
+    "april_june_bias_pct": 20.0,
+    "july_august_bias_pct": 10.0,
+    "annual_peak_abs_relative_error_pct": 10.0,
+    "annual_peak_mean_abs_timing_error_days": 10.0
+  },
+  "notes": [
+    "No parameters selected or adjusted using validation results.",
+    "2013\u20132019 is a temporal holdout for this candidate, but was previously examined for earlier models; not a pristine independent test.",
+    "Synthetic 2001\u20132004 replay of 2005\u20132008; no genuine pre-2005 forcing.",
+    "WAPDA daily reporting convention unconfirmed; retain original scoring convention and report daily means separately.",
+    "Snow-cover, terrain forcing, glacier routing and transient geometry are not independently validated.",
+    "2020\u20132024 observations not evaluated because forcing ends in 2019.",
+    "Private observation data: do not distribute publicly."
+  ]
+}

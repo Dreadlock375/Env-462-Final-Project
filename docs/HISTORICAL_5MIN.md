@@ -1,7 +1,10 @@
-# Consolidated 5-minute historical workflow (provisional)
+# Historical 5-minute workflow — v0.2.0 legacy reference
+
+**v0.2.5:** the active historical command is now the frozen [production workflow](PRODUCTION.md). The following describes the previous seven-case calibration implementation, available explicitly through `bash workflow.sh historical5-legacy` (or the v0.2.0 tag). It is not required for production.
+
 
 After preparing the corrected 5-minute routing, inventory and accepted glacier
-production, run `bash workflow.sh historical5`. No meteorological or OGGM data
+production, run `bash workflow.sh historical5-legacy`. No meteorological or OGGM data
 are downloaded by this command. Run on the project development branch.
 
 The runner executes, in sequence:
@@ -55,9 +58,7 @@ the runner stops rather than replacing results. Do not remove a stage without
 first inspecting the reported mismatch. Logs are in the individual
 `results/5min/hydrology/<case>/run.log` files. For figures only use
 `bash workflow.sh visuals --resolution 5min` (all six groups, or select one).
-To regenerate the compact original release figures and review ZIP only, use
-`bash workflow.sh visuals --resolution 5min release`. The fine resolution is
-the default for `historical` and `visuals`.
+To regenerate the compact original release figures and review ZIP, use the legacy historical command. The default `historical` and `visuals` commands now use v0.2.5.
 Use `historical --resolution 30min` and `visuals --resolution 30min all`
 for coarse outputs. `rebuild-reference` retains its strict coarse meaning.
 See `RESOLUTIONS.md` for acquisition, release checks and limitations.

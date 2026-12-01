@@ -13,6 +13,6 @@ cases. It schedules distinct named jobs, collects results in input order, stops
 submitting on failure, retains completed checkpoints, and caps child BLAS/OpenMP
 threads via `child_env()`. The caller must supply separate output directories,
 read-only common inputs, provenance checks and locks. It does not speed up a
-single CWatM process, or alter the existing frozen historical controller. The
+single CWatM process, or divide a single frozen historical trajectory across independent workers. The v0.2.5 production run uses one CWatM process and the shared child thread limits. The
 scientific sensitivity workflows can opt into the dispatcher without modifying
 historical fingerprints. No generated data or new dependencies are introduced.

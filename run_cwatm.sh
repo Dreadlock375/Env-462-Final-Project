@@ -32,4 +32,9 @@ conda activate "$MINIFORGE/envs/cwatm_env"
 # CWatM expects to run from its source directory.
 cd "$PROJECT/cwatm/source"
 
+if [[ "${1:-}" == --diagnostic ]]; then
+  shift
+  [[ "$#" -eq 1 ]] || { echo 'Usage: run_cwatm.sh --diagnostic SETTINGS' >&2; exit 2; }
+  exec python -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from karakoram.diagnostics import runtime; runtime()' "$PROJECT" "$@"
+fi
 exec python run_cwatm.py "$@"

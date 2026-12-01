@@ -1,8 +1,8 @@
 # Karakoram — historical OGGM–CWatM
 
-Self-contained historical workflow for the provisional Besham Qila Upper Indus basin, 2005–2019. This release provides a provisional 5-minute historical model by default and preserves the frozen 30-minute scientific implementation and does not require any old scripts, W5E5 data, previous project, or previous environment. Future scenarios are not implemented yet.
+v0.2.5: self-contained historical workflow for the provisional Besham Qila Upper Indus basin. The default is the frozen, terrain-corrected 5-minute production model, calibrated on 2006–2012 and evaluated on 2013–2019. Production uses five years of initialization (four synthetic replay years plus 2005), without repeating calibration searches. Future scenarios are not implemented yet.
 
-## Installation
+## Start from scratch
 
 Requirements: Linux x86_64, system Python 3, Bash, Git, Git LFS, ordinary system libraries, curl, sufficient disk space (the extracted 5-minute data alone occupy about 95 GiB), and access to upstream data services. On Arch install Git LFS if missing (`sudo pacman -S git-lfs`). Place the original user-supplied WAPDA directory at `data/observations/wapda/original/WAPDA/`. Supply your own licensed CDS credentials in `.runtime-home/.cdsapirc` (mode 600). The additional observational archives can be kept under `data/observations/` but are not needed by this historical model.
 
@@ -16,8 +16,8 @@ bash workflow.sh rebuild-source
 The default rebuild acquires pinned software, verifies WAPDA, obtains the coarse
 static files needed for common ERA5 preparation and the 5-minute archive,
 reconstructs the corrected fine catchment, and computes missing glacier series.
-It runs the fine historical calibration and holdout evaluation without requiring
-an earlier coarse glacier-production run. Existing matching stage outputs are
+It runs the frozen fine production configuration and holdout evaluation without requiring
+an earlier coarse glacier-production run or any completed sensitivity experiments. Existing matching stage outputs are
 reused. See [resolution and release instructions](docs/RESOLUTIONS.md).
 
 Use `bash workflow.sh rebuild-source --resolution 30min` for the original
@@ -38,11 +38,13 @@ CDS/ARCO data; exact daily reproduction is not guaranteed by a cold build.
 | `observations` | Prepare daily WAPDA records |
 | `acquire-climate` | Acquire original ERA5 hours |
 | `prepare-climate` | Generate daily meteorological forcing |
-| `glaciers --fetch-prepro --prune-gdirs --reproduce-omissions` | Pre-acquire glacier archives, then calculate offline |
-| `export --accept-omissions` | Generate melt/rain/cover maps |
+| `basin --prepare-5min-inventory` | Prepare corrected fine basin and glacier inventory |
+| `glaciers --resolution 5min --fetch-prepro --accept-known-omissions --prune-gdirs` | Pre-acquire fine glacier archives, then calculate offline |
+| `export --accept-omissions` | Legacy coarse melt/rain/cover export; fine export is integrated in `historical` |
 | `historical` or `historical --resolution 5min` | Fine historical run and figures (prepared inputs) |
 | `historical --resolution 30min --repeat-calibration --require-reference-match` | Repeat original calibration and strict coarse regression |
-| `release-check` | Test, verify local data and both historical reference results |
+| `release-check` | Test and verify the exact v0.2.5 fine daily reference and figures |
+| `historical5-legacy` | Explicit v0.2.0 fine calibration reproduction (not production) |
 
 See `docs/INSTALLATION.md` for details and `docs/METHODOLOGY.md` for scientific assumptions. Do not move the installed Conda prefix. Do not delete the old project until the currently rebuilt results have passed the independent regression and input checks.
 
@@ -52,7 +54,7 @@ This source distribution does not include WAPDA observations or the raw climate,
 static-map or glacier archives. Obtain the original WAPDA station CSV and
 metadata. This historical reference configuration requires their
 exact recorded checksums; other datasets are not automatically interchangeable.
-The reference daily CSV contains simulated discharge only. A SHA-256 fingerprint
+The legacy reference daily CSV contains simulated discharge only. The v0.2.5 reference contains hashes of both simulated daily series and aggregate metrics, not individual WAPDA values. Local paired observations and review archives are private. A SHA-256 fingerprint
 of the original observation sequence preserves the exact observation regression
 check without redistributing individual measured discharge values. The two
 observation-dependent tests skip if the original WAPDA data are absent; supply
@@ -81,10 +83,13 @@ bash workflow.sh visuals --resolution 30min all   # original coarse toolkit
 See `docs/VISUALIZATION.md` for individual figure groups, input requirements,
 scientific limitations and the ignored `archives/` folder for transfer ZIPs.
 
-### Provisional 5-minute historical workflow
+### Frozen 5-minute historical production
 
 After the corrected fine routing, inventory and glacier production are prepared,
-`bash workflow.sh historical5` performs the remap, coupling export, runtime pilot,
-calibration, evaluation and figures in one resumable sequence. See
+`bash workflow.sh historical5` performs the remap, coupling export, terrain
+correction, initialization replay, frozen run, water-balance evaluation and figures
+in one resumable sequence. See
 [the fine historical workflow](docs/HISTORICAL_5MIN.md). The same sequence is now the default for `historical`; `historical5` remains
 an alias. Use `historical --resolution 30min` to select the coarse model.
+
+Run `bash workflow.sh release-check` before publishing v0.2.5; it requires exact daily reference and input matching. See [production and publication](docs/PRODUCTION.md) for configuration, known limitations and the Git release gate.
