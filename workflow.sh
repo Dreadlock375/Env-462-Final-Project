@@ -14,6 +14,7 @@ export CONDA_PKGS_DIRS="$MINIFORGE/pkgs" CONDA_ENVS_PATH="$MINIFORGE/envs"
 mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$TMPDIR" "$MPLCONFIGDIR"
 case "${1:-help}" in
   inputs) shift; python3 -m karakoram.setup_inputs "$@" ;;
+  resources) shift; python3 -m karakoram.parallel "$@" ;;
   rebuild-reference|rebuild-source)
     mode="$1"; shift
     resolution=5min
