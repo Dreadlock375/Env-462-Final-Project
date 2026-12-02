@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Historical workflow; run from any directory. No old scripts are needed.
+# Historical and provisional future workflow; run from any directory.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 MINIFORGE="$PWD/miniforge3"
@@ -97,6 +97,54 @@ case "${1:-help}" in
     fi
     bash run_oggm.sh -m karakoram.glaciers "$@"
     ;;
+  transient) shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1; bash run_oggm.sh -m karakoram.transient "$@" ;;
+  transient-coupling) shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1; "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.dynamic_coupling "$@" ;;
+  future-prepare) shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1; bash run_oggm.sh -m karakoram.future_preparation "$@" ;;
+  future-initialize)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    stage="${1:-all}"
+    if [[ "$#" -gt 0 ]]; then shift; fi
+    case "$stage" in
+      climate) [[ "$#" -eq 0 ]]; bash run_oggm.sh -m karakoram.future_climate ;;
+      glaciers) bash run_oggm.sh -m karakoram.future_terminal "$@" ;;
+      cwatm) [[ "$#" -eq 0 ]]; "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.future_restart ;;
+      all)
+        # Independent stages, preserve successful work if one fails.
+        rc=0
+        bash run_oggm.sh -m karakoram.future_climate || rc=1
+        bash run_oggm.sh -m karakoram.future_terminal "$@" || rc=1
+        "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.future_restart || rc=1
+        exit "$rc" ;;
+      *) echo 'Usage: bash workflow.sh future-initialize {climate|glaciers|cwatm|all} [--jobs auto]' >&2; exit 2 ;;
+    esac
+    ;;
+  future-forcing)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    stage="${1:-all}"
+    [[ "$#" -le 1 ]] || { echo 'Usage: bash workflow.sh future-forcing {all|climate|fine|handoff|glacier-pilot}' >&2; exit 2; }
+    case "$stage" in
+      all)
+        "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.future_forcing all
+        bash run_oggm.sh -m karakoram.future_glacier_pilot ;;
+      climate|fine|handoff) "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.future_forcing "$stage" ;;
+      glacier-pilot) bash run_oggm.sh -m karakoram.future_glacier_pilot ;;
+      *) echo 'Usage: bash workflow.sh future-forcing {all|climate|fine|handoff|glacier-pilot}' >&2; exit 2 ;;
+    esac ;;
+  future-project)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    stage="${1:-all}"
+    if [[ "$#" -gt 0 ]]; then shift; fi
+    case "$stage" in
+      all) bash run_oggm.sh -m karakoram.future_projection "$@"; "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.future_projection --couple ;;
+      glaciers) bash run_oggm.sh -m karakoram.future_projection "$@" ;;
+      cwatm) [[ "$#" -eq 0 ]]; "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.future_projection --couple ;;
+      *) echo 'Usage: bash workflow.sh future-project {all|glaciers|cwatm} [--jobs auto]' >&2; exit 2 ;;
+    esac ;;
+  transient-basin)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.transient_basin "$@"
+    "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.transient_basin --couple
+    ;;
   historical5)
     shift
     [[ "$#" -eq 0 || ( "$#" -eq 1 && "${1:-}" == --require-reference-match ) ]] || { echo 'Usage: bash workflow.sh historical5 [--require-reference-match]' >&2; exit 2; }
@@ -134,6 +182,9 @@ case "${1:-help}" in
       30min) "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.hydrology "$@" ;;
       *) echo 'Use 5min or 30min' >&2; exit 2 ;;
     esac ;;
+  release-v030)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.release030 "$@" ;;
   release-check)
     shift
     [[ "$#" -eq 0 ]] || { echo 'Usage: bash workflow.sh release-check' >&2; exit 2; }
@@ -180,5 +231,5 @@ case "${1:-help}" in
       "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.diagnostics "$@"
     fi ;;
   test) shift; bash run_oggm.sh -m unittest discover -s tests "$@" ;;
-  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|historical5-legacy|visuals|diagnose|test|release-check} [options]' ;;
+  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|historical5-legacy|visuals|diagnose|transient|transient-coupling|transient-basin|future-prepare|future-initialize|future-forcing|future-project|test|release-check|release-v030} [options]' ;;
 esac

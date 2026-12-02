@@ -1,6 +1,6 @@
-# Karakoram — historical OGGM–CWatM
+# Karakoram — Upper Indus OGGM–CWatM
 
-v0.2.5: self-contained historical workflow for the provisional Besham Qila Upper Indus basin. The default is the frozen, terrain-corrected 5-minute production model, calibrated on 2006–2012 and evaluated on 2013–2019. Production uses five years of initialization (four synthetic replay years plus 2005), without repeating calibration searches. Future scenarios are not implemented yet.
+v0.3.0 candidate: self-contained historical workflow for the provisional Besham Qila Upper Indus basin. The default is the frozen, terrain-corrected 5-minute production model, calibrated on 2006–2012 and evaluated on 2013–2019. Production uses five years of initialization (four synthetic replay years plus 2005), without repeating calibration searches. The original v0.2.5 configuration remains frozen; basin-wide transient historical coupling and one provisional GFDL-ESM4 SSP3-7.0 projection (2020–2030) are now implemented. See [transient release and reproduction](docs/RELEASE_V030.md).
 
 ## Start from scratch
 
@@ -44,6 +44,7 @@ CDS/ARCO data; exact daily reproduction is not guaranteed by a cold build.
 | `historical` or `historical --resolution 5min` | Fine historical run and figures (prepared inputs) |
 | `historical --resolution 30min --repeat-calibration --require-reference-match` | Repeat original calibration and strict coarse regression |
 | `release-check` | Test and verify the exact v0.2.5 fine daily reference and figures |
+| `release-v030 --figures --local` | Audit existing transient and future outputs; regenerate private PNGs without model runs |
 | `historical5-legacy` | Explicit v0.2.0 fine calibration reproduction (not production) |
 
 See `docs/INSTALLATION.md` for details and `docs/METHODOLOGY.md` for scientific assumptions. Do not move the installed Conda prefix. Do not delete the old project until the currently rebuilt results have passed the independent regression and input checks.
@@ -61,9 +62,7 @@ observation-dependent tests skip if the original WAPDA data are absent; supply
 the observations to run them. Neither a successful test suite with skips nor a
 source-only checkout establishes a complete cold rebuild.
 
-The model remains a historical research workflow with provisional basin
-and glacier routing, fixed glacier geometry, and imperfect flood timing and
-frequency.
+The default historical reference uses fixed glacier geometry. The optional transient workflow evolves glacier geometry annually, with explicit fixed fallbacks and omissions. Both remain research workflows with provisional routing and imperfect flood reproduction. The single future projection is not a validated flood-risk assessment.
 
 Third-party software and datasets retain their respective licensing and access
 conditions. Downloading this repository does not grant redistribution rights to
