@@ -1,6 +1,6 @@
 # Karakoram — Upper Indus OGGM–CWatM
 
-v0.4.0 candidate: self-contained historical workflow for the provisional Besham Qila Upper Indus basin. The default is the frozen, terrain-corrected 5-minute production model, calibrated on 2006–2012 and evaluated on 2013–2019. Production uses five years of initialization (four synthetic replay years plus 2005), without repeating calibration searches. The original v0.2.5 configuration remains frozen; basin-wide transient historical coupling and one provisional GFDL-ESM4 SSP3-7.0 projection (2020–2030) are now implemented. See [transient release and reproduction](docs/RELEASE_V030.md). The full 15-member 2020–2100 ensemble is now implemented and locally production-audited; see [v0.4.0 scope and release gate](docs/RELEASE_V040.md).
+v0.4.0: self-contained historical workflow for the provisional Besham Qila Upper Indus basin. The default is the frozen, terrain-corrected 5-minute production model, calibrated on 2006–2012 and evaluated on 2013–2019. Production uses five years of initialization (four synthetic replay years plus 2005), without repeating calibration searches. The original v0.2.5 configuration remains frozen; basin-wide transient historical coupling and one provisional GFDL-ESM4 SSP3-7.0 projection (2020–2030) are now implemented. See [transient release and reproduction](docs/RELEASE_V030.md). The full 15-member 2020–2100 ensemble is now implemented and locally production-audited; see [v0.4.0 scope and release gate](docs/RELEASE_V040.md).
 
 ## Start from scratch
 

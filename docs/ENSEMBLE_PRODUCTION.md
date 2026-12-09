@@ -154,8 +154,8 @@ review ZIPs and the final ensemble index privately for reproducibility; all
 large files, caches, environments, and generated output remain ignored by Git.
 Publish the eventual v0.4.0 source with documentation, annotated tag and a
 proper GitHub Release with substantive notes, and verify the release on GitHub.
-Do not mark the release a prerelease solely because the scientific interpretation
-remains provisional. No release is created by the production controller itself.
+Document the remaining scientific limitations in the release notes. No release
+is created by the production controller itself.
 
 All existing uncertainties remain: provisional precipitation rank adjustment,
 coarse climate grids, persistent summer snow, fixed spatial overlaps/release

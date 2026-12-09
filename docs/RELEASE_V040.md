@@ -1,4 +1,4 @@
-# v0.4.0 candidate — frozen 2020–2100 ensemble
+# v0.4.0 — frozen 2020–2100 ensemble
 
 ## Scope
 
@@ -41,8 +41,8 @@ record any skips. Never use the non-index-only ensemble command for this gate.
 The report generates a scientific summary and 18 PNGs. Review the summary and
 receipt, and retain the local production/analysis/diagnostic receipts. Do not
 commit generated results, exchange archives, raw WAPDA records, or credentials.
-Publish a versioned GitHub Release, not just a Git tag; use a prerelease label
-because the physical limitations below remain unresolved.
+Publish a versioned GitHub Release, not just a Git tag. The scientific
+limitations below remain unresolved and must be documented in the release notes.
 
 ## Scientific interpretation and limits
 
