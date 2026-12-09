@@ -1,6 +1,6 @@
 # Karakoram — Upper Indus OGGM–CWatM
 
-v0.3.0 candidate: self-contained historical workflow for the provisional Besham Qila Upper Indus basin. The default is the frozen, terrain-corrected 5-minute production model, calibrated on 2006–2012 and evaluated on 2013–2019. Production uses five years of initialization (four synthetic replay years plus 2005), without repeating calibration searches. The original v0.2.5 configuration remains frozen; basin-wide transient historical coupling and one provisional GFDL-ESM4 SSP3-7.0 projection (2020–2030) are now implemented. See [transient release and reproduction](docs/RELEASE_V030.md).
+v0.4.0 candidate: self-contained historical workflow for the provisional Besham Qila Upper Indus basin. The default is the frozen, terrain-corrected 5-minute production model, calibrated on 2006–2012 and evaluated on 2013–2019. Production uses five years of initialization (four synthetic replay years plus 2005), without repeating calibration searches. The original v0.2.5 configuration remains frozen; basin-wide transient historical coupling and one provisional GFDL-ESM4 SSP3-7.0 projection (2020–2030) are now implemented. See [transient release and reproduction](docs/RELEASE_V030.md). The full 15-member 2020–2100 ensemble is now implemented and locally production-audited; see [v0.4.0 scope and release gate](docs/RELEASE_V040.md).
 
 ## Start from scratch
 
@@ -62,7 +62,7 @@ observation-dependent tests skip if the original WAPDA data are absent; supply
 the observations to run them. Neither a successful test suite with skips nor a
 source-only checkout establishes a complete cold rebuild.
 
-The default historical reference uses fixed glacier geometry. The optional transient workflow evolves glacier geometry annually, with explicit fixed fallbacks and omissions. Both remain research workflows with provisional routing and imperfect flood reproduction. The single future projection is not a validated flood-risk assessment.
+The default historical reference uses fixed glacier geometry. The optional transient workflow evolves glacier geometry annually, with explicit fixed fallbacks and omissions. Both remain research workflows with provisional routing and imperfect flood reproduction. The full future ensemble is provisional, not a validated flood-risk assessment.
 
 Third-party software and datasets retain their respective licensing and access
 conditions. Downloading this repository does not grant redistribution rights to
@@ -92,3 +92,17 @@ in one resumable sequence. See
 an alias. Use `historical --resolution 30min` to select the coarse model.
 
 Run `bash workflow.sh release-check` before publishing v0.2.5; it requires exact daily reference and input matching. See [production and publication](docs/PRODUCTION.md) for configuration, known limitations and the Git release gate.
+
+### Frozen long-horizon climate ensemble
+
+Plan with `bash workflow.sh ensemble-acquire`; acquire with
+`bash workflow.sh ensemble-acquire --fetch`. See [ensemble acquisition](docs/ENSEMBLE.md).
+The v0.3.0 projection remains available for reproduction. Existing authenticated
+production must not be rerun for postprocessing.
+
+After all 15 members pass the production audit, run `bash workflow.sh ensemble-analyze`
+for read-only postprocessing. Add `--diagnostics` for retained-state snow and
+glacier diagnostics and empirical extremes, or `--diagnostics-archive PATH` to
+reuse an existing diagnostic exchange. Then use `ensemble-report --analysis PATH
+--diagnostics PATH` with the two exact output directories to consolidate 18 PNG
+figures and a generated scientific summary. See [ensemble analysis](docs/ENSEMBLE_ANALYSIS.md).

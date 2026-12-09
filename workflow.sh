@@ -182,6 +182,24 @@ case "${1:-help}" in
       30min) "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.hydrology "$@" ;;
       *) echo 'Use 5min or 30min' >&2; exit 2 ;;
     esac ;;
+  ensemble-analyze)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.ensemble_analysis "$@" ;;
+  ensemble-report)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.ensemble_report "$@" ;;
+  ensemble-run)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.ensemble_run "$@" ;;
+  ensemble-project)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.ensemble_projection "$@" ;;
+  ensemble-forcing)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.ensemble_forcing "$@" ;;
+  ensemble-acquire)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.ensemble_acquisition "$@" ;;
   release-v030)
     shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
     bash run_oggm.sh -m karakoram.release030 "$@" ;;
@@ -231,5 +249,5 @@ case "${1:-help}" in
       "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.diagnostics "$@"
     fi ;;
   test) shift; bash run_oggm.sh -m unittest discover -s tests "$@" ;;
-  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|historical5-legacy|visuals|diagnose|transient|transient-coupling|transient-basin|future-prepare|future-initialize|future-forcing|future-project|test|release-check|release-v030} [options]' ;;
+  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|historical5-legacy|visuals|diagnose|transient|transient-coupling|transient-basin|future-prepare|future-initialize|future-forcing|future-project|ensemble-acquire|ensemble-forcing|ensemble-project|ensemble-run|ensemble-analyze|ensemble-report|test|release-check|release-v030} [options]' ;;
 esac
