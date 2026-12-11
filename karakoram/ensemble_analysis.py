@@ -17,8 +17,7 @@ KEY = ['model','scenario']
 WINDOWS = {'early': (2021,2040), 'late': (2081,2100)}
 SEASONS = {'DJF':[12,1,2], 'MAM':[3,4,5], 'JJA':[6,7,8], 'SON':[9,10,11], 'AMJ':[4,5,6], 'JA':[7,8]}
 THRESHOLDS = (10000.,11589.,13000.,15000.)
-COLORS = dict(ssp126='#0072B2',ssp370='#D55E00',ssp585='#CC79A7')
-LABELS = dict(ssp126='SSP1-2.6',ssp370='SSP3-7.0',ssp585='SSP5-8.5')
+from .figures.styles import COLORS, LABELS
 SOURCE_KEYS = dict(orchestration='ensemble_run',projection='ensemble_projection',forcing='ensemble_forcing',acquisition_controller='ensemble_acquisition',retention='ensemble_compact')
 
 
@@ -152,38 +151,8 @@ def summarize(d,a,g,b,h):
 
 
 def figures(out,tables,g):
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-    plt.rcParams.update({'font.size':11,'axes.spines.top':False,'axes.spines.right':False,'axes.grid':True,'grid.alpha':.2,'axes.axisbelow':True})
-    a=tables['annual_hydrology_analysis']
-    def save(fig,name):
-        fig.tight_layout(); fig.savefig(out/(name+'.png'),dpi=200,bbox_inches='tight'); plt.close(fig)
-    def trajectory(frame,field,scale,label,name):
-        fig,ax=plt.subplots(figsize=(9,4.8))
-        for s in er.SCENARIOS:
-            p=frame[frame.scenario==s].pivot(index='year',columns='model',values=field)/scale
-            ax.fill_between(p.index,p.min(axis=1),p.max(axis=1),color=COLORS[s],alpha=.15)
-            ax.plot(p.index,p.median(axis=1),color=COLORS[s],label=LABELS[s],lw=2)
-        ax.set(xlabel='Year',ylabel=label); ax.legend(title='Median and GCM range'); save(fig,name)
-    trajectory(g,'basin_area_m2',1e6,'Glacier area (km²)','glacier_area')
-    trajectory(g,'transient_ice_volume_m3',1e9,'Dynamic ice volume (km³)','dynamic_ice_volume')
-    trajectory(a,'glacier_melt_m3_11yr',1e9,'On-glacier melt (km³/yr, 11-year mean)','glacier_melt')
-    trajectory(a,'mean_discharge_m3s_11yr',1,'Besham discharge (m³/s, 11-year mean)','mean_discharge')
-    trajectory(a,'peak_daily_mean_m3s_11yr',1,'Annual maximum daily mean (m³/s, 11-year mean)','annual_peak_discharge')
-    trajectory(a,'minimum_august_snow_storage_m3',1e9,'Minimum August snow storage (km³ water equivalent)','snow_storage')
-    se=tables['seasonal_scenario']; fig,ax=plt.subplots(figsize=(9,4.8)); x=np.arange(len(SEASONS))
-    for i,s in enumerate(er.SCENARIOS):
-        v=se[se.scenario==s].set_index('season').loc[list(SEASONS)]; ax.bar(x+(i-1)*.25,v['median'],.24,color=COLORS[s],label=LABELS[s])
-    ax.set(xticks=x,xticklabels=list(SEASONS),ylabel='Median individual discharge change (%)'); ax.axhline(0,color='black',lw=.7); ax.legend(); save(fig,'seasonal_discharge')
-    mm=tables['monthly_discharge']; fig,axes=plt.subplots(1,3,figsize=(13,4),sharey=True)
-    for ax,s in zip(axes,er.SCENARIOS):
-        for w,ls in [('early','--'),('late','-')]:
-            z=mm[(mm.scenario==s)&(mm.window==w)].pivot(index='month',columns='model',values='mean_m3s'); ax.plot(z.index,z.median(axis=1),ls=ls,color=COLORS[s],label=str(WINDOWS[w][0])+'–'+str(WINDOWS[w][1])); ax.fill_between(z.index,z.min(axis=1),z.max(axis=1),alpha=.09,color=COLORS[s])
-        ax.set(title=LABELS[s],xlabel='Month',xticks=[1,4,7,10,12]); ax.legend()
-    axes[0].set_ylabel('Mean daily discharge (m³/s)'); save(fig,'monthly_discharge')
-    f=tables['event_frequency_scenario']; f=f[f.threshold_id=='fixed_11589'].set_index('scenario').loc[list(er.SCENARIOS)]; fig,ax=plt.subplots(figsize=(8,4.6)); x=np.arange(3)
-    ax.bar(x-.18,f.early_median,.36,label='2021–2040'); ax.bar(x+.18,f.late_median,.36,label='2081–2100'); ax.set(xticks=x,xticklabels=list(LABELS.values()),ylabel='Median events per decade (>11,589 m³/s)'); ax.legend(); save(fig,'high_flow_frequency')
+    from .figures.future import analysis_plots
+    return analysis_plots(out,tables,g)
 
 
 def retained_inventory(root,report):
@@ -197,8 +166,8 @@ def retained_inventory(root,report):
 def run(production=BASE/'production',analysis=BASE/'analysis',historical_path=HIST,source_dir=None):
     production,analysis=Path(production),Path(analysis)
     require(not analysis.resolve().is_relative_to(production.resolve()) and not production.resolve().is_relative_to(analysis.resolve()),'Analysis and production must be separate')
-    r,rhash,d,a,g,b=audit(production,Path(source_dir) if source_dir is not None else Path(__file__).parent); h,hhash=historical(historical_path); codehash=sha(Path(__file__))
-    key=hashlib.sha256((rhash+codehash+(hhash or 'absent')).encode()).hexdigest()[:16]; analysis.mkdir(parents=True,exist_ok=True); final=analysis/key
+    r,rhash,d,a,g,b=audit(production,Path(source_dir) if source_dir is not None else Path(__file__).parent); h,hhash=historical(historical_path); codehash=sha(Path(__file__)); plot_hash=hashlib.sha256((sha(Path(__file__).parent/'figures/future.py')+sha(Path(__file__).parent/'figures/common.py')+sha(Path(__file__).parent/'figures/styles.py')).encode()).hexdigest()
+    key=hashlib.sha256((rhash+codehash+plot_hash+(hhash or 'absent')).encode()).hexdigest()[:16]; analysis.mkdir(parents=True,exist_ok=True); final=analysis/key
     if final.exists():
         rec=read_json(final/'report.json'); require(rec['production_report_sha256']==rhash and rec['analysis_source_sha256']==codehash and rec['historical_sha256']==hhash and all(sha(final/n)==v for n,v in rec['outputs'].items()),'Existing derived output differs; preserve and inspect')
         print('ENSEMBLE_ANALYSIS_COMPLETE_PROVISIONAL:',final,flush=True); return final
@@ -209,7 +178,7 @@ def run(production=BASE/'production',analysis=BASE/'analysis',historical_path=HI
             if name in ('historical_summary','historical_comparison') and h is None: continue
             frame.to_csv(stage/(name+'.csv'),index=False)
         figdir=stage/'figures'; figdir.mkdir(); figures(figdir,tables,g)
-        receipt=dict(status='ENSEMBLE_ANALYSIS_COMPLETE_PROVISIONAL',members=15,production_report_sha256=rhash,production_outputs=r['outputs'],frozen_source_sha256=r['source_sha256'],analysis_source_sha256=codehash,historical_sha256=hhash,historical_available=h is not None,window_years=WINDOWS,peak_water='centred 11-year mean of annual on-glacier melt; earliest tied maximum; edge maximum unresolved',geometry='January 2020 to January 2101; dynamic volume and proxy stock distinct',mean_discharge='day-weighted mean daily discharge; previous annual-mean weighting can differ slightly',seasonal='calendar-month groups within each window; DJF is not assigned to a separate winter year',extremes='strict exceedance; 3 intervening non-exceedance days separate events; events truncated at window edges; fixed 11589 threshold carried forward, optional historical p99 separately calculated; empirical Weibull positions only',snow='basin aggregate storage only; no spatial snow validation',limitations=['Five GCMs per SSP; medians of individual changes, spread not confidence intervals.','No model execution or changes; no glacier source attribution at outlet.','WAPDA averaging convention unconfirmed; paired file hashed, not independently authenticated against raw WAPDA.','No GEV/GPD extrapolation; short windows and nonstationarity limit return-level inference.','Geometry jumps >=5% are screening flags; individual attribution and spatial snow diagnostics pending.','Retained-file inventory is presence only; compact archives not reaudited here.'],outputs={str(p.relative_to(stage)):sha(p) for p in sorted(stage.rglob('*')) if p.is_file()})
+        receipt=dict(status='ENSEMBLE_ANALYSIS_COMPLETE_PROVISIONAL',members=15,production_report_sha256=rhash,production_outputs=r['outputs'],frozen_source_sha256=r['source_sha256'],analysis_source_sha256=codehash,plot_source_sha256=plot_hash,historical_sha256=hhash,historical_available=h is not None,window_years=WINDOWS,peak_water='centred 11-year mean of annual on-glacier melt; earliest tied maximum; edge maximum unresolved',geometry='January 2020 to January 2101; dynamic volume and proxy stock distinct',mean_discharge='day-weighted mean daily discharge; previous annual-mean weighting can differ slightly',seasonal='calendar-month groups within each window; DJF is not assigned to a separate winter year',extremes='strict exceedance; 3 intervening non-exceedance days separate events; events truncated at window edges; fixed 11589 threshold carried forward, optional historical p99 separately calculated; empirical Weibull positions only',snow='basin aggregate storage only; no spatial snow validation',limitations=['Five GCMs per SSP; medians of individual changes, spread not confidence intervals.','No model execution or changes; no glacier source attribution at outlet.','WAPDA averaging convention unconfirmed; paired file hashed, not independently authenticated against raw WAPDA.','No GEV/GPD extrapolation; short windows and nonstationarity limit return-level inference.','Geometry jumps >=5% are screening flags; individual attribution and spatial snow diagnostics pending.','Retained-file inventory is presence only; compact archives not reaudited here.'],outputs={str(p.relative_to(stage)):sha(p) for p in sorted(stage.rglob('*')) if p.is_file()})
         unchanged(production,r,rhash); atomic_json(stage/'report.json',receipt); stage.rename(final)
     finally:
         if stage.exists(): shutil.rmtree(stage)

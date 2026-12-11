@@ -28,9 +28,10 @@ bash workflow.sh test
 bash workflow.sh status
 bash workflow.sh verify --retained
 bash workflow.sh analyze
+bash workflow.sh figures all
 ```
 
-`verify` checks consolidated output bytes, calendars, member tables and original controller fingerprints; `--retained` adds member receipt/archive hashes. It is not a replay or raw-checkpoint deep audit. `analyze` is postprocessing only; it writes new content-addressed derived outputs and may reuse an authenticated diagnostic exchange via `--diagnostics-archive PATH`. Old production fingerprints remain unchanged. Full v0.4.0 deep verification belongs to its original source revision, preferably a separate source-only checkout for inspection, not switching controllers mid-run.
+`verify` checks consolidated output bytes, calendars, member tables and original controller fingerprints; `--retained` adds member receipt/archive hashes. It is not a replay or raw-checkpoint deep audit. `figures` renders the three figure families from existing data, without running either model. `analyze` is postprocessing only; it writes new content-addressed derived outputs and may reuse an authenticated diagnostic exchange via `--diagnostics-archive PATH`. Old production fingerprints remain unchanged. Full v0.4.0 deep verification belongs to its original source revision, preferably a separate source-only checkout for inspection, not switching controllers mid-run.
 
 | Command | Purpose |
 |---|---|
@@ -40,6 +41,7 @@ bash workflow.sh analyze
 | `status` | Inspect stage receipt states (not validation) |
 | `verify [--retained]` | Consolidated integrity checks |
 | `analyze` | Complete scientific postprocessing and reporting |
+| `figures [catchment\|historical\|future\|all]` | Regenerate publication PNGs from existing outputs |
 | `test` | Regression and unit tests |
 | `resources` | Inspect compute capacity |
 | `help` | Command overview |
@@ -49,7 +51,8 @@ bash workflow.sh analyze
 - [Installation and data acquisition](docs/INSTALLATION.md)
 - [Workflow, restart and troubleshooting](docs/WORKFLOW.md)
 - [Scientific methodology and limitations](docs/METHODOLOGY.md)
-- [Outputs and visualization](docs/OUTPUTS.md)
+- [Outputs](docs/OUTPUTS.md)
+- [Unified figure generation](docs/VISUALIZATION.md)
 - [Reproducibility and verification](docs/REPRODUCIBILITY.md)
 - [Sources, provenance and licensing](docs/SOURCES.md)
 - [Change history](CHANGELOG.md)

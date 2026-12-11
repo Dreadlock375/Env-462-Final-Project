@@ -20,6 +20,9 @@ case "${1:-help}" in
   verify|analyze)
     action="$1"; shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
     bash run_oggm.sh -m karakoram.rebuild "$action" "$@" ;;
+  figures)
+    shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.figures "$@" ;;
   setup)
     shift; [[ "$#" -eq 0 ]] || { echo 'Usage: bash workflow.sh setup' >&2; exit 2; }
     bash workflow.sh setup-source ;;
@@ -164,7 +167,9 @@ case "${1:-help}" in
     "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.fine_historical climate
     bash run_oggm.sh -m karakoram.fine_historical export
     "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.production "$@"
-    bash run_oggm.sh -m karakoram.visuals --resolution 5min all --format png
+    if [[ "${1:-}" == --require-reference-match ]]; then
+      bash run_oggm.sh -m karakoram.visuals --resolution 5min all --format png
+    fi
     ;;
   historical5-legacy)
     # Explicit v0.2.0 reproduction only; not part of normal production.
@@ -268,6 +273,8 @@ Karakoram — current Besham Qila workflow
   verify [--retained]    read-only consolidated audit; optionally hash archives
   analyze [--diagnostics-archive PATH]
                          postprocess only; generate tables, diagnostics, report
+  figures [catchment|historical|future|all]
+                         regenerate PNGs from existing outputs (no models)
   test                   run the unit tests
   resources              inspect local compute resources
 See docs/WORKFLOW.md for advanced stage commands and old-release reproduction.

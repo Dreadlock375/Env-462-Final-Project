@@ -79,6 +79,7 @@ def rebuild(jobs='auto',budget_gb=50,root=ROOT):
         if name=='fixed history': command(('test',),root)
     command(('verify',),root)
     command(('analyze',),root)
+    command(('figures','all'),root)
 
 
 @contextmanager
@@ -142,7 +143,7 @@ def main():
             for name,_,_,cmd in plan(args.jobs,args.budget_gb):
                 print('bash workflow.sh '+' '.join(cmd))
                 if name=='fixed history': print('bash workflow.sh test')
-            print('bash workflow.sh verify\nbash workflow.sh analyze'); return
+            print('bash workflow.sh verify\nbash workflow.sh analyze\nbash workflow.sh figures all'); return
         lock=ROOT/'archives/.rebuild.lock'; lock.parent.mkdir(exist_ok=True)
         with lock.open('a') as f:
             fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB); rebuild(args.jobs,args.budget_gb)

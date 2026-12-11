@@ -1,81 +1,108 @@
-# Historical visualization tools
+# Figure generation
 
-Run from the project root with the existing OGGM environment:
+The canonical 5-minute figure interface is `bash workflow.sh figures`. It uses
+existing model outputs only, writes PNGs at 300 dpi, and does not launch models,
+download data, modify observations, rebuild checkpoints or recalculate the
+ensemble. Figure titles, units, axes, legends and comparison periods describe the
+plotted data. Scientific warnings, provenance, assumptions, and omitted-input
+notes belong in manifests, [methodology](METHODOLOGY.md) and scientific reports,
+not in the image artwork.
 
-    bash workflow.sh visuals
-    bash workflow.sh visuals hydrology --format png
-    bash workflow.sh visuals observations
-    bash workflow.sh visuals calibration
-    bash workflow.sh visuals basin
-    bash workflow.sh visuals glaciers
-    bash workflow.sh visuals climate
-    bash workflow.sh visuals --resolution 30min all
-    bash workflow.sh visuals --resolution 30min basin
+```bash
+bash workflow.sh figures --list
+bash workflow.sh figures catchment
+bash workflow.sh figures historical
+bash workflow.sh figures future
+bash workflow.sh figures all
+```
 
-The default is 5 minutes. Either resolution accepts every group and every
-output format. Observation figures describe the same WAPDA station at both
-resolutions; all other groups use their selected resolution's outputs.
+`all` runs the three independent families in order. On a fresh rebuild the final
+step generates all three groups after `analyze`. For an existing completed
+installation use the figure command directly, not `rebuild` or a model command.
+If future tables are absent, generate them once with `bash workflow.sh analyze`
+(postprocessing only). Existing analysis and diagnostic receipts from v0.4.0 or
+v0.4.1 remain valid inputs. The latest linked complete pair for the current
+production report is selected by diagnostic report modification time (with path
+as a deterministic tie-break). To select another authenticated pair:
 
-The default output format is PNG (300 dpi). PDF and both formats remain explicit legacy options. Figures are written to
-`results/5min/production/figures/<group>/` for 5 minutes or
-`results/figures/<group>/` for 30 minutes. The `--format` option accepts `png`, `pdf`, or `both`.
-The command reads existing scientific outputs only: no downloads, recalibration,
-or glacier calculations. Each group writes a `figure_manifest.json` with input
-SHA-256 fingerprints, generated file paths, output hashes and any omitted plots. Missing optional
-inputs are reported; a missing required input or malformed data fails the group.
-Re-running replaces figures with the same names; the manifest is the list of
-figures produced on that invocation (older files may remain). All figures are
-ignored by Git and must be reviewed for observation-data redistribution rights.
+```bash
+bash workflow.sh figures future --analysis results/5min/future/ensemble/analysis/KEY --diagnostics results/5min/future/ensemble/diagnostics/KEY
+```
 
-The `visuals --resolution 5min release` command is an alias for all six
-production groups. The v0.2.0 compact suite remains accessible through
-`historical5-legacy` and writes to its original directory. The production suite
-never overwrites those files or uses stale calibration reports.
+Replace each `KEY` with its actual directory name. Both paths are required
+when selecting explicitly; the command rejects mixed or unrelated receipts.
+Existing PNGs are not required to regenerate future figures from authenticated CSVs.
 
-## Inputs and interpretation
+## Output layout and integrity
 
-- **Observations:** original Besham Qila per-station WAPDA CSV (2005–2024 in the
-  current dataset); if absent, prepared daily observations with an explicit note.
-  Missing days are gaps, not interpolated. Full calendar-year completeness counts
-  only days containing finite observations.
-- **Hydrology:** the authenticated `results/5min/production/daily_paired.csv`,
-  summary and monthly/annual budgets. Shows both end-of-day and daily-mean
-  discharge, hydrographs, climatology, annual maxima, scatter, duration, bias,
-  cumulative volume (daily means), peak errors and storage. The coarse branch
-  retains its original plots.
-- **Calibration:** frozen production calibration/validation metrics for both
-  conventions; no candidate-search plot is fabricated from a single final run.
-  Experimental search plots remain in the older private results.
-- **Basin:** resolution-specific catchment cells (0.5° or 1/12°), routing arrows, model outlet, WAPDA gauge,
-  glacier polygon overlap and provisional release-cell counts. The fine group
-  reads the corrected LDD and verified fine inventory, and separately maps
-  represented glacier coverage (excluding omissions). When the local
-  RGI shapefiles are available, an additional map displays real glacier outlines
-  (whole candidate polygons, including portions beyond the catchment). No online
-  basemaps are used. The catchment and release locations remain provisional.
-- **Glaciers:** export manifest and regional NetCDF melt/rain input maps. Daily,
-  monthly and annual forcing and spatial release volumes are not routed river
-  discharge. Melt and rainfall are separate inputs to CWatM. A true outlet
-  runoff-component breakdown requires additional model output/tracer work; do
-  not subtract glacier input from river discharge to infer non-glacier runoff.
-- **Climate:** monthly and annual area-weighted ERA5 conversion report, prior
-  to the empirical CWatM precipitation correction. Fine figures use the fine
-  climate report and derive annual temperature means weighted by days per month. An additional plot shows authenticated terrain-corrected temperature climatology.
-  The finer hydrological grid does not imply finer native ERA5 information.
+```
+results/figures/
+  catchment/<content-key>/
+  historical/<content-key>/
+  future/<content-key>/
+```
 
-All figures describe the present ERA5 historical baseline; obsolete W5E5 runs
-are not required. Annual maxima refer to the displayed daily discharge convention, not
-instantaneous flood peaks. The WAPDA averaging convention is unconfirmed. No changes to hydrological or glacier physics are
-needed for the toolkit.
+Each generation contains PNG files and `figure_manifest.json` recording every
+read input's SHA-256, plotting-code hashes, output SHA-256, status and notes.
+The figure command prints the exact generated path. The key covers the input and
+code bytes. Files are rendered to a staging directory and only published after
+input verification. An identical key verifies and preserves its existing images;
+`--force` permits a separate generation with a PNG-content suffix, never
+replacing a previous generation. The command still renders to staging before
+checking the final key. Missing required inputs or checksum mismatches fail;
+optional absent source files are noted. Older results and figures remain untouched.
 
-## Local transfer archives
+## Catchment
 
-Keep temporary uploads, downloaded source patches, and transfer manifests in
-`archives/`, which is excluded from Git. For example:
+- `catchment_overview`, `outlet_and_station`: corrected 5-minute domain and gauge.
+- `catchment_routing`, `drainage_network`: corrected LDD directions and model drainage links classified by accumulated active-cell area (not surveyed river geometry).
+- `drainage_audit`: Pangong Tso excluded cells versus retained cells.
+- `resolution_comparison`: authenticated 30-minute versus corrected 5-minute grid boundaries, if the coarse catchment is retained.
+- `elevation_map`, `hypsometry`: terrain elevation and area-weighted elevation distribution.
+- `glacier_cover`, `represented_glacier_cover`, `release_cells`: RGI polygon overlap, represented coverage and assigned release cells.
+- `glacier_outlines`: true local RGI outlines, when the shapefiles are available.
 
-    mkdir -p archives
-    git status > archives/git_status.txt
-    git diff > archives/local_changes.patch
+The figures use the prepared routing, inventory, glacier forcing and terrain
+receipts. No external HydroBASINS overlay is assumed: it is not part of the
+reproducible model inputs. Model-cell boundaries and assigned release points are
+not surveyed drainage divides or glacier termini.
 
-Do not commit raw observations, credentials, model caches, or generated figures.
-Work on `development` and publish only reviewed, tested milestones to `main`.
+## Historical
+
+Twenty primary comparison figures (ten each for end-of-day and daily-mean
+simulated discharge): full, calibration (2006–2012) and validation (2013–2019)
+hydrographs, monthly climatology, annual maxima, monthly bias, flow duration,
+observed-versus-simulated scatter, evaluation metrics and annual peak errors.
+The paired series is reconciled against the fixed production table and transient
+budget receipt before plotting. Both conventions include the observed WAPDA
+series; its reporting convention is unconfirmed. No optimization or calibration
+search is rerun. Separate subdirectories contain observation completeness and
+climatology, fixed historical storage and cumulative discharge, historical glacier
+water inputs and ERA5 climate/terrain figures. Observed cumulative volume assumes
+daily-mean records; glacier input is pre-routing water, not tagged outlet flow.
+
+## Future
+
+Nineteen PNGs: glacier area, dynamic ice volume, glacier melt, peak-water timing,
+mean discharge, seasonal discharge, monthly discharge, historical comparison,
+annual maximum discharge, annual peak month, high-flow frequency, threshold
+sensitivity, empirical annual maxima, event severity/duration, snow storage,
+spatial snow change, elevation-band snow change, glacier area/stock jumps, and
+individual GCM/SSP changes. All five GCMs per scenario are retained. Shading is
+minimum–maximum model spread, not confidence intervals; time windows and units
+are stated on the appropriate plots. Peak melt includes on-glacier snow and ice
+melt. Geometry uses January boundaries; discharge uses daily-mean records. No
+return-level extrapolation is performed. Zero-event severity is undefined and
+not plotted as a zero flood. See [ensemble analysis](ENSEMBLE_ANALYSIS.md).
+
+## Legacy interfaces
+
+The original `visuals` command remains available for the v0.2.5 historical release
+gate and older 30-minute outputs, with explicit PDF options for backwards
+compatibility. It shares the catchment and historical renderers; the earlier
+`historical5-legacy` experiment remains a historical-only entry point. The
+analysis, diagnostic and report controllers also use the shared future plotting
+functions, so there is one source of plotting logic for the current ensemble.
+Old scientific reports and their image checksums are preserved. Use `figures`
+for normal work, not the legacy interfaces. No presentation-specific scripts or
+manually prepared images are required.

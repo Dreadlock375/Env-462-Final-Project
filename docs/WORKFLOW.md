@@ -20,12 +20,13 @@ After satisfying [installation](INSTALLATION.md), use `bash workflow.sh rebuild 
 | Full ensemble | `ensemble-run --compact --budget-gb 50 --jobs auto --fail-fast` | [production](ENSEMBLE_PRODUCTION.md) |
 | Audit | `verify --retained` | [reproducibility](REPRODUCIBILITY.md) |
 | Postprocessing | `analyze` | [analysis](ENSEMBLE_ANALYSIS.md), [outputs](OUTPUTS.md) |
+| Figures | `figures all` | [unified figure toolkit](VISUALIZATION.md) |
 
 The four GFDL pilot climate batches are acquired as part of the full acquisition plan. Do not fetch a second independent copy through the legacy pilot command. Historical glacier and hydrology processing run in their appropriate locked environments. Parallelism is resource-aware; see [parallel execution](PARALLEL.md). Long-running jobs and compact archives are resumed from verified receipts; full century states are not reset between blocks. The original pilot is part of the GFDL SSP3-7.0 member, not a sixteenth independent simulation.
 
 ## Existing installations
 
-Use `status`, `verify --retained`, `test` and `analyze` without restarting simulations. A source-only upgrade does not migrate or rewrite old numerical receipts. For a deep original checkpoint audit use the corresponding original source revision, not the new production controller. A partial old-generation coupling receipt requires a separate clean clone for new production. Preserve all data until a complete provenance review establishes what can be removed. Never delete compact archives, restart states, reports, or original inputs to resolve a checksum mismatch.
+Use `status`, `verify --retained`, `test`, `analyze` and `figures` without restarting simulations. A source-only upgrade does not migrate or rewrite old numerical receipts. For a deep original checkpoint audit use the corresponding original source revision, not the new production controller. A partial old-generation coupling receipt requires a separate clean clone for new production. Preserve all data until a complete provenance review establishes what can be removed. Never delete compact archives, restart states, reports, or original inputs to resolve a checksum mismatch.
 
 ## Historical development interfaces
 

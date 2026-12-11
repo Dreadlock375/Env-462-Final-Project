@@ -1,6 +1,13 @@
 # Change history
 
-## Unreleased — independent reconstruction consolidation
+## v0.4.1.1 — Unified figure generation
+
+- Canonical catchment, historical and future PNG generation via one read-only command.
+- Shared renderers, 300 dpi styling, fixed/transient comparisons, corrected drainage and elevation maps, event severity and hashed manifests.
+- Scientific caveats remain in receipts and documentation; no warning or disclaimer overlays.
+- Existing ensemble, analysis and report receipts preserved; no numerical changes or new simulations.
+
+## v0.4.1 — Independent reconstruction consolidation
 
 - Unified cold rebuild, status, consolidated verification and complete postprocessing entry points.
 - Independent ERA5 historical provenance distinguished from exact reference reproduction.

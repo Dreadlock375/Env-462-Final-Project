@@ -60,42 +60,14 @@ def summary(t):
 
 
 def plots(out,t):
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-    plt.rcParams.update({'font.size':10,'axes.spines.top':False,'axes.spines.right':False,'axes.grid':True,'grid.alpha':.2,'axes.axisbelow':True})
-    def save(fig,name): fig.tight_layout(); fig.savefig(out/(name+'.png'),dpi=200,bbox_inches='tight'); plt.close(fig)
-    m=t['member_summary']; fields=['area_change_pct','dynamic_volume_change_pct','mean_q_change_pct','annual_peak_change_pct']; names=['Area','Dynamic ice volume','Mean Q','Mean annual maximum Q']
-    fig,axes=plt.subplots(1,4,figsize=(12,7),sharey=True); order=m.sort_values(['scenario','model']); yy=np.arange(len(order)); colors=[COLORS[s] for s in order.scenario]
-    for ax,c,n in zip(axes,fields,names): ax.barh(yy,order[c],color=colors); ax.axvline(0,color='gray',lw=.7); ax.set(title=n,xlabel='Change (%)')
-    axes[0].set_yticks(yy,[f'{x.model} / {LABELS[x.scenario]}' for x in order.itertuples()]); axes[0].invert_yaxis(); fig.suptitle('Individual member changes: geometry 2020–2101; flow late vs early century'); save(fig,'member_changes')
-    fig,ax=plt.subplots(figsize=(9,4));
-    for i,s in enumerate(LABELS):
-        x=m[m.scenario==s]; ax.scatter(x.peak_water_year,np.full(len(x),i)+np.linspace(-.15,.15,len(x)),color=COLORS[s],alpha=.75); ax.scatter(x.peak_water_year.median(),i,marker='D',s=85,color=COLORS[s],edgecolor='black',zorder=4)
-    ax.set(yticks=range(3),yticklabels=list(LABELS.values()),xlabel='Year of maximum centred 11-year on-glacier melt',title='Individual GCM peaks and scenario median (diamond)'); save(fig,'peak_water_timing')
-    h=t['historical_comparison']; h=h[h.definition_matched.astype(str).str.lower()=='true']; fig,axes=plt.subplots(1,2,figsize=(10,4),sharey=True)
-    for ax,c,title in zip(axes,['mean_change_pct','p99_change_pct'],['Mean discharge','99th percentile']):
-        for i,s in enumerate(LABELS):
-            for w,offset,marker in [('early',-.12,'o'),('late',.12,'s')]:
-                x=h[(h.scenario==s)&(h.window==w)][c]; ax.plot([x.min(),x.max()],[i+offset]*2,color=COLORS[s]); ax.scatter(x.median(),i+offset,marker=marker,color=COLORS[s])
-        ax.axvline(0,color='gray',lw=.7); ax.set(title=title,xlabel='Change from historical daily-mean statistic (%)')
-    axes[0].set_yticks(range(3),list(LABELS.values())); fig.suptitle('Median and GCM range: circles early, squares late'); save(fig,'historical_change')
-    f=t['event_frequency_scenario']; fig,axes=plt.subplots(1,3,figsize=(12,4),sharey=True)
-    for ax,s in zip(axes,LABELS):
-        x=f[(f.scenario==s)&f.threshold_id.str.startswith('fixed_')].sort_values('threshold_m3s'); ax.plot(x.threshold_m3s,x.early_median,'o--',color=COLORS[s],label='2021–2040'); ax.plot(x.threshold_m3s,x.late_median,'s-',color=COLORS[s],label='2081–2100'); ax.set(title=LABELS[s],xlabel='Threshold (m³/s)'); ax.legend()
-    axes[0].set_ylabel('Median events per decade'); save(fig,'threshold_sensitivity')
-    timing=t['annual_peak_month']; fig,axes=plt.subplots(1,3,figsize=(12,4),sharey=True); months=np.arange(1,13)
-    for ax,s in zip(axes,LABELS):
-        for w,off in [('early',-.18),('late',.18)]:
-            z=timing[(timing.scenario==s)&(timing.window==w)].pivot(index='peak_month',columns='model',values='annual_maxima').reindex(index=months,columns=m[m.scenario==s].model).fillna(0); ax.bar(months+off,z.mean(axis=1)/20*100,.36,label=w)
-        ax.set(title=LABELS[s],xlabel='Month',xticks=[1,4,7,10,12]); ax.legend()
-    axes[0].set_ylabel('Mean member annual peak share (%)'); save(fig,'annual_peak_timing')
+    from .figures.future import report_plots
+    return report_plots(out,t)
 
 
 def run(analysis,diagnostics,base=BASE):
     analysis,diagnostics,base=map(Path,(analysis,diagnostics,base)); production=base/'production'; out=base/'report'; p=read_json(production/'report.json'); ph=sha(production/'report.json'); require(p['status']=='ENSEMBLE_PRODUCTION_COMPLETE_PROVISIONAL' and p['completed']==15,'Production incomplete'); unchanged(production,p,ph)
     a=verified(analysis,'ENSEMBLE_ANALYSIS_COMPLETE_PROVISIONAL'); d=verified(diagnostics,'ENSEMBLE_DIAGNOSTICS_COMPLETE_PROVISIONAL'); ah=sha(analysis/'report.json'); dh=sha(diagnostics/'report.json'); linked(a,d,ph,ah)
-    code=sha(Path(__file__)); key=hashlib.sha256((ph+ah+dh+code).encode()).hexdigest()[:16]; out.mkdir(parents=True,exist_ok=True); final=out/key
+    code=sha(Path(__file__)); plot_hash=hashlib.sha256((sha(Path(__file__).parent/'figures/future.py')+sha(Path(__file__).parent/'figures/common.py')+sha(Path(__file__).parent/'figures/styles.py')).encode()).hexdigest(); key=hashlib.sha256((ph+ah+dh+code+plot_hash).encode()).hexdigest()[:16]; out.mkdir(parents=True,exist_ok=True); final=out/key
     if final.exists():
         r=verified(final,'ENSEMBLE_REPORT_COMPLETE_PROVISIONAL'); require(r['analysis_report_sha256']==ah and r['diagnostics_report_sha256']==dh and r['production_report_sha256']==ph and r['source_sha256']==code,'Report provenance differs')
     else:
@@ -106,7 +78,7 @@ def run(analysis,diagnostics,base=BASE):
                     if name.startswith('figures/') and name.endswith('.png'):
                         target=fig/Path(name).name; require(not target.exists(),'Duplicate figure name'); shutil.copy2(folder/name,target)
             plots(fig,t); require(len(list(fig.glob('*.png')))==18,'Expected 18 consolidated PNGs'); unchanged(production,p,ph); require(sha(analysis/'report.json')==ah and sha(diagnostics/'report.json')==dh,'Input receipt changed'); verified(analysis,a['status']); verified(diagnostics,d['status'])
-            atomic_json(stage/'report.json',dict(status='ENSEMBLE_REPORT_COMPLETE_PROVISIONAL',production_report_sha256=ph,analysis_report_sha256=ah,diagnostics_report_sha256=dh,source_sha256=code,outputs={str(x.relative_to(stage)):sha(x) for x in sorted(stage.rglob('*')) if x.is_file()})); stage.rename(final)
+            atomic_json(stage/'report.json',dict(status='ENSEMBLE_REPORT_COMPLETE_PROVISIONAL',production_report_sha256=ph,analysis_report_sha256=ah,diagnostics_report_sha256=dh,source_sha256=code,plot_source_sha256=plot_hash,outputs={str(x.relative_to(stage)):sha(x) for x in sorted(stage.rglob('*')) if x.is_file()})); stage.rename(final)
     print('ENSEMBLE_REPORT_COMPLETE_PROVISIONAL:',final); return final
 
 

@@ -125,29 +125,9 @@ def extreme_tables(analysis):
     return dict(annual_peak_month=timing,event_severity=stats)
 
 def figures(out,tables,analysis):
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-    from matplotlib.colors import TwoSlopeNorm
-    def save(fig,name): fig.savefig(out/(name+'.png'),dpi=200,bbox_inches='tight'); plt.close(fig)
-    cells=tables['snow_cell_changes']; maps=cells.groupby(['scenario']+GRID).delta_m3.median().reset_index(); limit=max(abs(maps.delta_m3.min()),abs(maps.delta_m3.max()),1.)/1e6
-    fig,axes=plt.subplots(1,3,figsize=(13,4),sharex=True,sharey=True,layout='constrained')
-    for ax,s in zip(axes,LABELS):
-        v=maps[maps.scenario==s]; sc=ax.scatter(-180+(v.col+.5)/12,90-(v.row+.5)/12,c=v.delta_m3/1e6,s=5,marker='s',cmap='RdBu',norm=TwoSlopeNorm(vmin=-limit,vcenter=0,vmax=limit),linewidths=0); ax.set(title=LABELS[s],xlabel='Longitude (°E)',aspect='equal')
-    axes[0].set_ylabel('Latitude (°N)'); fig.colorbar(sc,ax=axes,label='Median net snow storage change (million m³/cell)'); save(fig,'snow_storage_change_map')
-    elev=tables['snow_elevation'].groupby(['scenario','elevation_band_m']).net_change_m3.median().reset_index(); fig,ax=plt.subplots(figsize=(8,5),layout='constrained')
-    for s in LABELS:
-        v=elev[elev.scenario==s]; ax.plot(v.net_change_m3/1e9,v.elevation_band_m+250,marker='o',color=COLORS[s],label=LABELS[s])
-    ax.axvline(0,color='gray',lw=.8); ax.set(xlabel='Median net snow storage change (km³ per band)',ylabel='Elevation band midpoint (m)'); ax.legend(); save(fig,'snow_elevation')
-    j=tables['glacier_jump_attribution']; fig,ax=plt.subplots(figsize=(9,5),layout='constrained'); x=np.arange(len(j)); ax.bar(x-.18,j.change_pct,.36,label='Area'); ax.bar(x+.18,j.combined_stock_change_pct,.36,label='Combined stock'); ax.set(xticks=x,xticklabels=[f'{m.split("-")[0]} {y}' for m,y in zip(j.model,j.year)],ylabel='Annual change (%)'); ax.tick_params(axis='x',rotation=45); ax.legend();
-    if j.empty: ax.text(.5,.5,'No area jumps meet the screening threshold',ha='center',va='center',transform=ax.transAxes)
-    save(fig,'glacier_jump_area_stock')
-    ex=pd.read_csv(analysis/'empirical_annual_maxima.csv'); fig,axes=plt.subplots(1,3,figsize=(12,4),sharey=True,layout='constrained')
-    for ax,s in zip(axes,LABELS):
-        for (m,w),v in ex[ex.scenario==s].groupby(['model','window']):
-            v=v.sort_values('empirical_return_period_years'); ax.plot(v.empirical_return_period_years,v.peak_m3s,color=COLORS[s],alpha=.55,ls='--' if w=='early' else '-');
-        ax.set(xscale='log',title=LABELS[s],xlabel='Empirical plotting position (years)')
-    axes[0].set_ylabel('Annual maximum daily mean (m³/s)'); fig.suptitle('Dashed: 2021–2040; solid: 2081–2100; one curve per GCM'); save(fig,'empirical_annual_maxima')
+    from .figures.future import diagnostic_plots
+    return diagnostic_plots(out,tables,analysis)
+
 
 def run(analysis,archive=None,root=ROOT):
     root=Path(root); analysis=Path(analysis); base=root/'results/5min/future/ensemble'; production=base/'production'; out=base/'diagnostics'; out.mkdir(parents=True,exist_ok=True)
@@ -163,7 +143,8 @@ def run(analysis,archive=None,root=ROOT):
         with zipfile.ZipFile(src) as z:
             entries,p,ph=exchange(z,production,analysis); unchanged(production,p,ph)
             source={name:sha(Path(__file__).with_name(name)) for name in ['ensemble_diagnostics.py','ensemble_diagnostic_collect.py']}
-            key=digest(json.dumps([entries,source,sha(analysis/'report.json')],sort_keys=True).encode())[:16]; final=out/key
+            plot_hash=hashlib.sha256((sha(Path(__file__).parent/'figures/future.py')+sha(Path(__file__).parent/'figures/common.py')+sha(Path(__file__).parent/'figures/styles.py')).encode()).hexdigest()
+            key=digest(json.dumps([entries,source,plot_hash,sha(analysis/'report.json')],sort_keys=True).encode())[:16]; final=out/key
             if final.exists():
                 rr=read_json(final/'report.json'); require(rr['exchange_entries']==entries and rr['source_sha256']==source and all(sha(final/n)==v for n,v in rr['outputs'].items()),'Existing diagnostic outputs differ'); print('ENSEMBLE_DIAGNOSTICS_COMPLETE_PROVISIONAL:',final); return final
             def csv(name): return pd.read_csv(io.BytesIO(z.read(name)))
@@ -173,5 +154,5 @@ def run(analysis,archive=None,root=ROOT):
         stage=tmp/'output'; stage.mkdir(); fig=stage/'figures'; fig.mkdir()
         for name,v in tables.items(): v.to_csv(stage/(name+'.csv'),index=False)
         figures(fig,tables,analysis); unchanged(production,p,ph)
-        atomic_json(stage/'report.json',dict(status='ENSEMBLE_DIAGNOSTICS_COMPLETE_PROVISIONAL',production_report_sha256=ph,analysis_report_sha256=sha(analysis/'report.json'),source_sha256=source,exchange_entries=entries,collection='verified exchange' if archive else 'local authenticated checkpoints',limitations=['December boundary SWE, not August snow cover or observations. Elevation input hashed in exchange, not independently tied to terrain receipt.','Exchange checksums establish internal consistency; original checkpoint and compact archive bytes are authenticated during local collection, not included in exchange.','Glacier attribution uses static overlap weights and inventory area rule; small refers to whole-glacier start area <5 km². Only flagged area intervals examined.','Empirical positions only; 20 annual maxima per window, no stationary tail extrapolation or pooling.','No physical cause attribution, model modification or simulation.'],outputs={str(x.relative_to(stage)):sha(x) for x in sorted(stage.rglob('*')) if x.is_file()})); stage.rename(final)
+        atomic_json(stage/'report.json',dict(status='ENSEMBLE_DIAGNOSTICS_COMPLETE_PROVISIONAL',production_report_sha256=ph,analysis_report_sha256=sha(analysis/'report.json'),source_sha256=source,plot_source_sha256=plot_hash,exchange_entries=entries,collection='verified exchange' if archive else 'local authenticated checkpoints',limitations=['December boundary SWE, not August snow cover or observations. Elevation input hashed in exchange, not independently tied to terrain receipt.','Exchange checksums establish internal consistency; original checkpoint and compact archive bytes are authenticated during local collection, not included in exchange.','Glacier attribution uses static overlap weights and inventory area rule; small refers to whole-glacier start area <5 km². Only flagged area intervals examined.','Empirical positions only; 20 annual maxima per window, no stationary tail extrapolation or pooling.','No physical cause attribution, model modification or simulation.'],outputs={str(x.relative_to(stage)):sha(x) for x in sorted(stage.rglob('*')) if x.is_file()})); stage.rename(final)
     print('ENSEMBLE_DIAGNOSTICS_COMPLETE_PROVISIONAL:',final); return final
