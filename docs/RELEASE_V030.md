@@ -1,5 +1,7 @@
 # v0.3.0 candidate — transient historical coupling and provisional projection
 
+> Historical release record. For current installation and commands use [WORKFLOW.md](WORKFLOW.md). Do not execute old release-specific production commands on the frozen ensemble under newer source.
+
 ## Scope and scientific status
 
 This candidate preserves the frozen v0.2.5 default (5 arc-minute historical

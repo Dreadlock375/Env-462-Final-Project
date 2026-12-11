@@ -16,7 +16,7 @@ The default is 5 minutes. Either resolution accepts every group and every
 output format. Observation figures describe the same WAPDA station at both
 resolutions; all other groups use their selected resolution's outputs.
 
-The default output formats are PNG (300 dpi) and PDF. Figures are written to
+The default output format is PNG (300 dpi). PDF and both formats remain explicit legacy options. Figures are written to
 `results/5min/production/figures/<group>/` for 5 minutes or
 `results/figures/<group>/` for 30 minutes. The `--format` option accepts `png`, `pdf`, or `both`.
 The command reads existing scientific outputs only: no downloads, recalibration,

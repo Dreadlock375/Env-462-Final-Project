@@ -1,8 +1,4 @@
-"""Stage model inputs or capture their provenance; never delete original files.
-
-A fresh rebuild uses raw ERA5 and RGI inputs. The optional replay shortcut
-links verified prepared forcing to test CWatM without repeating glacier work.
-"""
+"""Acquire and verify project-owned software and raw scientific inputs."""
 from __future__ import annotations
 import argparse
 import json
@@ -11,7 +7,7 @@ import subprocess
 import shutil
 import tempfile
 import re
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 from pathlib import Path
 from .common import ROOT, CONFIG, SPATIAL, BASIN, CLIMATE, MAPS, require, sha, atomic_json, read_json, read_csv
 
@@ -39,65 +35,6 @@ def static_hashes(root):
     return output
 
 
-def link(source,target):
-    """Link existing inputs only; never replace a pre-existing target."""
-    require(source.exists(),f'Missing source: {source}')
-    target.parent.mkdir(parents=True,exist_ok=True)
-    if target.is_symlink() and target.resolve()==source.resolve():return
-    require(not target.exists() and not target.is_symlink(),f'Target already exists: {target}')
-    target.symlink_to(source.resolve(),target_is_directory=source.is_dir())
-
-
-def stage(source,reuse_forcing=False,reuse_raw=False):
-    """Use an existing installation as a source without importing old scripts."""
-    require(source.resolve()!=ROOT,'Source and destination must be different projects')
-    for folder in STATIC_DIRS:
-        link(source/STATIC_ROOT/folder,ROOT/STATIC_ROOT/folder)
-    repo=ROOT/'cwatm/source'
-    if not repo.exists():
-        repo.parent.mkdir(parents=True,exist_ok=True)
-        # Separate checkout; the running model does not use the old repository.
-        subprocess.run(['git','clone','--local','--no-hardlinks',str(source/'cwatm/source'),str(repo)],check=True)
-    require(git_value(repo,'rev-parse','HEAD')==CONFIG['cwatm_revision'],'CWatM checkout differs from reference')
-    if reuse_raw:
-        link(source/'data/climate/era5/raw',ROOT/'data/climate/era5/raw')
-        # RGI source polygons only, not the derived inventory tables.
-        link(source/'.runtime-home/OGGM/rgi/RGIV62',ROOT/'data/raw/rgi')
-    if reuse_forcing:
-        link(source/'data/climate/era5/processed/daily_2005_2019',CLIMATE)
-        link(source/'data/cwatm/coupling/era5_besham_2005_2019',MAPS)
-        BASIN.mkdir(parents=True,exist_ok=True)
-        link(source/'data/basins/upper_indus/provisional_besham_30min_mask.nc',BASIN/'mask.nc')
-    atomic_json(ROOT/'config/local_inputs.json',dict(mode='prepared-forcing replay' if reuse_forcing else 'raw-input rebuild',source=str(source),reused_raw=reuse_raw,static_sha256=static_hashes(ROOT)))
-    print('Inputs staged. Prepared forcing replay is not an end-to-end rebuild.' if reuse_forcing else 'Raw inputs staged; run basin and climate preparation next.')
-
-
-def optional_git_value(path,*args):
-    try:
-        return git_value(path,*args)
-    except subprocess.CalledProcessError:
-        return None
-
-
-def public_remote(path):
-    """Record public HTTPS locations without credentials, queries or fragments."""
-    value=optional_git_value(path,'remote','get-url','origin')
-    if not value: return None
-    parsed=urlsplit(value)
-    if parsed.scheme=='https' and parsed.hostname:
-        return urlunsplit(('https',parsed.hostname,parsed.path,'',''))
-    return None
-
-
-def capture(source,output):
-    """Record exact local map bytes and source revisions for later fresh installation."""
-    repo=source/'cwatm/source';maps=source/STATIC_ROOT/'official_CWatM_Earth_30min'
-    archive=source/STATIC_ROOT/'cwatm_input_30min.zip'
-    result=dict(cwatm_revision=git_value(repo,'rev-parse','HEAD'),cwatm_remote=public_remote(repo),static_revision=optional_git_value(maps,'rev-parse','HEAD'),static_remote=public_remote(maps),original_spatial_archive_sha256=sha(archive) if archive.is_file() else None,static_sha256=static_hashes(source))
-    atomic_json(output,result);print('Captured:',output)
-
-
-
 def owned_target(path):
     """Reject links in destination paths: a fresh project owns its inputs."""
     path=Path(path)
@@ -106,137 +43,6 @@ def owned_target(path):
         if part==ROOT:break
         require(not part.is_symlink(),f'Destination is a symbolic link: {part}; use a fresh project directory')
     return path
-
-
-def copy_file(source,target):
-    """Copy immutable bytes, allowing safe restart without replacing differences."""
-    source=Path(source);target=owned_target(Path(target))
-    require(source.is_file(),f'Missing source: {source}')
-    expected=sha(source)
-    if target.exists():
-        require(target.is_file() and sha(target)==expected,f'Destination differs: {target}')
-        return expected
-    target.parent.mkdir(parents=True,exist_ok=True)
-    fd,name=tempfile.mkstemp(prefix='.'+target.name+'-',dir=target.parent)
-    os.close(fd)
-    try:
-        # GNU cp uses copy-on-write when available; otherwise makes a full copy.
-        subprocess.run(['cp','--reflink=auto','--preserve=mode,timestamps','--',str(source),name],check=True)
-        require(sha(name)==expected,f'Copy verification failed: {target}')
-        os.replace(name,target)
-    finally:Path(name).unlink(missing_ok=True)
-    return expected
-
-
-def copy_tree(source,target):
-    source=Path(source);target=owned_target(Path(target))
-    require(source.is_dir(),f'Missing input directory: {source}')
-    shutil.copytree(source,target,symlinks=False,dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('.git','__pycache__'),copy_function=copy_file)
-
-
-def capture_environment_locks(source):
-    """Record package builds and pip-only versions without moving environments."""
-    conda=source/'miniforge3/bin/conda'
-    require(conda.is_file(),f'Original Conda executable missing: {conda}')
-    lockdir=ROOT/'config/locks';lockdir.mkdir(parents=True,exist_ok=True)
-    for name in ('oggm_env','cwatm_env'):
-        prefix=source/'miniforge3/envs'/name
-        command=[str(conda),'list','--prefix',str(prefix)]
-        explicit=subprocess.check_output(command+['--explicit','--md5'],text=True)
-        require('@EXPLICIT' in explicit,'Conda explicit export missing marker')
-        # Do not silently create locks containing local package paths or private URLs.
-        for line in explicit.splitlines():
-            if not line or line.startswith('#') or line=='@EXPLICIT':continue
-            parsed=urlsplit(line)
-            require(parsed.scheme=='https' and parsed.hostname and not parsed.username and not parsed.password and not parsed.query and '/t/' not in parsed.path,
-                    'Non-public or local package URL in explicit lock; inspect original environment manually')
-        entries=json.loads(subprocess.check_output(command+['--json'],text=True))
-        pip=[]
-        for entry in entries:
-            if entry.get('channel')=='pypi' or entry.get('build_string')=='pypi_0' or entry.get('build')=='pypi_0':
-                package,version=entry['name'],entry['version']
-                require(re.fullmatch(r'[A-Za-z0-9_.-]+',package) and re.fullmatch(r'[A-Za-z0-9_.!+\-]+',version),'Nonstandard pip requirement; inspect manually')
-                pip.append(f'{package}=={version}')
-        (lockdir/f'{name}.conda.txt').write_text(explicit)
-        (lockdir/f'{name}.pip.txt').write_text(''.join(v+'\n' for v in sorted(pip)))
-        versions=subprocess.check_output([str(prefix/'bin/python'),'-c',
-            "import importlib.metadata as m,json;print(json.dumps({d.metadata['Name']:d.version for d in m.distributions()},sort_keys=True))"],text=True)
-        atomic_json(lockdir/f'{name}.versions.json',json.loads(versions))
-        print('Captured package specifications:',name,flush=True)
-
-
-def migrate(source,copy_oggm=True):
-    """Own a fresh copy of original inputs; do not stage derived model products."""
-    source=source.resolve()
-    require(source!=ROOT and not ROOT.is_relative_to(source),'Fresh project must be separate from original')
-    # Reject the earlier prepared-input replay directory, even if its links are broken.
-    for target in (ROOT/STATIC_ROOT,ROOT/'data/climate/era5/raw',ROOT/'data/raw/rgi',ROOT/'data/processed/basin',CLIMATE,MAPS,ROOT/'results'):
-        owned_target(target)
-    require(not any(p.exists() or p.is_symlink() for p in (BASIN,CLIMATE,MAPS,ROOT/'results')),
-            'Derived outputs already exist; extract the release into a new empty project directory')
-    require(not git_value(source/'cwatm/source','status','--porcelain','--untracked-files=no'),'Original CWatM tracked source has changes')
-    capture(source,ROOT/'config/source_manifest.json')
-    manifest=read_json(ROOT/'config/source_manifest.json')
-    require(manifest['cwatm_revision']==CONFIG['cwatm_revision'],'Original CWatM revision differs from reference')
-    capture_environment_locks(source)
-    print('Copying original CWatM maps',flush=True)
-    for folder in STATIC_DIRS:copy_tree(source/STATIC_ROOT/folder,ROOT/STATIC_ROOT/folder)
-    original_archive=source/STATIC_ROOT/'cwatm_input_30min.zip'
-    if original_archive.is_file():copy_file(original_archive,ROOT/STATIC_ROOT/original_archive.name)
-    require(static_hashes(ROOT)==manifest['static_sha256'],'Static input hashes differ')
-    print('Copying WAPDA original observations and metadata',flush=True)
-    copy_tree(source/'data/observations/wapda/original',ROOT/'data/observations/wapda/original')
-    station=ROOT/'data/observations/wapda/original/WAPDA/Cleaned_Data/SWHP_discharge/Indus_at_Besham_Qila_daily_discharge.csv'
-    metadata=ROOT/'data/observations/wapda/original/WAPDA/Cleaned_Data/metadata/stations.csv'
-    require(sha(station)==CONFIG['observation_source_sha256'],'WAPDA discharge source differs')
-    require(sha(metadata)==CONFIG['observation_metadata_source_sha256'],'WAPDA station metadata source differs')
-    print('Copying exact reference ERA5 raw acquisition',flush=True)
-    raw=Path('data/climate/era5/raw');original=read_json(ROOT/'reference/original_era5_acquisition_manifest.json')
-    plan=raw/'ecmwf_arco'/original['plan'];complete=source/plan/'COMPLETE.json'
-    require(read_json(complete)==original,'Original raw acquisition manifest differs from reference')
-    for entry in original['reused_cds']:
-        rel=Path(entry['file'])
-        require(not rel.is_absolute() and rel.is_relative_to(raw) and '..' not in rel.parts,'Invalid ERA5 source path')
-        require(copy_file(source/rel,ROOT/rel)==entry['sha256'],f'CDS source differs: {rel}')
-        request=(source/rel).with_suffix('.request.json')
-        if request.is_file():copy_file(request,(ROOT/rel).with_suffix('.request.json'))
-    for entry in original['tiles']:
-        rel=Path(entry['file']);require(rel.name==str(rel),'Invalid tile filename')
-        require(copy_file(source/plan/rel,ROOT/plan/rel)==entry['sha256'],f'ERA5 tile differs: {rel}')
-    for name in ('acquisition_plan.json','COMPLETE.json'):
-        src=source/plan/name
-        if src.is_file():copy_file(src,ROOT/plan/name)
-    print('Copying RGI 6.2 source polygons for regions 13, 14 and 15',flush=True)
-    rgi=source/'.runtime-home/OGGM/rgi/RGIV62'
-    for region in CONFIG['rgi_regions']:
-        dirs=sorted(p for p in rgi.glob(region+'_rgi62_*') if p.is_dir())
-        require(len(dirs)==1,f'RGI region missing or ambiguous: {region}')
-        copy_tree(dirs[0],ROOT/'data/raw/rgi'/dirs[0].name)
-    archives={}
-    if copy_oggm:
-        print('Copying pinned ERA5 L3 source TAR archives (may be large)',flush=True)
-        cache=Path('.runtime-home/OGGM/download_cache')/('cluster.klima.uni-bremen.de/~oggm/gdirs/oggm_v1.6/L3-L5_files/2025.6/elev_bands/ERA5/per_glacier_spinup/RGI62/b_080/L3')
-        jobs=read_json(ROOT/'config/project.json')['reference_omissions']
-        from .common import read_csv
-        prefixes={j['rgi_id'][:11] for j in read_csv(ROOT/'reference/glacier_worklist.csv') if j['rgi_id'] not in jobs}
-        for prefix in sorted(prefixes):
-            rel=cache/prefix[:8]/(prefix+'.tar')
-            require((source/rel).is_file(),f'Missing original archive {rel}; rerun with --download-glacier-archives to reacquire instead')
-            archives[str(rel)]=copy_file(source/rel,ROOT/rel)
-    repo=owned_target(ROOT/'cwatm/source')
-    if not repo.exists():
-        repo.parent.mkdir(parents=True,exist_ok=True)
-        subprocess.run(['git','clone','--local','--no-hardlinks',str(source/'cwatm/source'),str(repo)],check=True)
-        subprocess.run(['git','-C',str(repo),'checkout','--detach',CONFIG['cwatm_revision']],check=True)
-        if manifest.get('cwatm_remote'):
-            subprocess.run(['git','-C',str(repo),'remote','set-url','origin',manifest['cwatm_remote']],check=True)
-        else:subprocess.run(['git','-C',str(repo),'remote','remove','origin'],check=True)
-    require(git_value(repo,'rev-parse','HEAD')==CONFIG['cwatm_revision'],'CWatM checkout differs')
-    require(not git_value(repo,'status','--porcelain','--untracked-files=no'),'CWatM checkout modified')
-    require(not (repo/'.git/objects/info/alternates').exists(),'CWatM clone references external Git objects')
-    atomic_json(ROOT/'config/raw_migration_report.json',dict(mode='independent raw-input rebuild',static_maps_verified=True,era5_plan=original['plan'],oggm_archive_sha256=archives,station_sha256=sha(station),metadata_sha256=sha(metadata),cwatm_revision=CONFIG['cwatm_revision']))
-    print('Original inputs copied and verified. No old environments or derived outputs migrated.',flush=True)
 
 
 def install_environments():
@@ -626,9 +432,6 @@ def prepare_oggm(stage,reproduce_omissions=False,allow_download=False, jobs=None
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='mode',required=True)
-    a=sub.add_parser('stage');a.add_argument('source',type=Path);a.add_argument('--reuse-forcing',action='store_true');a.add_argument('--reuse-raw',action='store_true')
-    a=sub.add_parser('capture');a.add_argument('source',type=Path);a.add_argument('--output',type=Path,default=ROOT/'config/source_manifest.json')
-    a=sub.add_parser('migrate');a.add_argument('source',type=Path);a.add_argument('--download-glacier-archives',action='store_true',help='Do not copy cached OGGM archives; download them later')
     sub.add_parser('install-environments')
     sub.add_parser('acquire-static')
     sub.add_parser('acquire-static5')
@@ -637,10 +440,7 @@ def main():
     sub.add_parser('verify-observations')
     a=sub.add_parser('prepare-oggm');a.add_argument('stage',choices=['basin','glaciers']);a.add_argument('--download',action='store_true');a.add_argument('--reproduce-omissions',action='store_true')
     a=p.parse_args()
-    if a.mode=='stage':stage(a.source.resolve(),a.reuse_forcing,a.reuse_raw)
-    elif a.mode=='capture':capture(a.source.resolve(),a.output)
-    elif a.mode=='migrate':migrate(a.source,not a.download_glacier_archives)
-    elif a.mode=='prepare-oggm':prepare_oggm(a.stage,a.reproduce_omissions,a.download)
+    if a.mode=='prepare-oggm':prepare_oggm(a.stage,a.reproduce_omissions,a.download)
     elif a.mode=='acquire-static':acquire_static()
     elif a.mode=='acquire-static5':acquire_static5()
     elif a.mode=='verify-release5':verify_release5()

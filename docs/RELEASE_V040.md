@@ -1,5 +1,7 @@
 # v0.4.0 — frozen 2020–2100 ensemble
 
+> Historical release record. For current installation and commands use [WORKFLOW.md](WORKFLOW.md). Do not execute old release-specific production commands on the frozen ensemble under newer source.
+
 ## Scope
 
 The default historical reference remains the v0.2.5 fine model; v0.3.0 transient

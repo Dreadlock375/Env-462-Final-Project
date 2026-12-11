@@ -1,6 +1,8 @@
-# Consolidated long-horizon production (v0.4.0 development)
+# Consolidated long-horizon production (technical reference)
 
-## One command
+## Individual member command
+
+For a fresh rebuild use [WORKFLOW.md](WORKFLOW.md); this stage assumes all initialization and acquisition gates have passed.
 
 ```sh
 bash workflow.sh ensemble-project --model GFDL-ESM4 --scenario ssp370 --jobs auto

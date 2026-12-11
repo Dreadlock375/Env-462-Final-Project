@@ -15,7 +15,15 @@ mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$TMPDIR"
 case "${1:-help}" in
   inputs) shift; python3 -m karakoram.setup_inputs "$@" ;;
   resources) shift; python3 -m karakoram.parallel "$@" ;;
-  rebuild-reference|rebuild-source)
+  rebuild|status)
+    action="$1"; shift; python3 -m karakoram.rebuild "$action" "$@" ;;
+  verify|analyze)
+    action="$1"; shift; export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    bash run_oggm.sh -m karakoram.rebuild "$action" "$@" ;;
+  setup)
+    shift; [[ "$#" -eq 0 ]] || { echo 'Usage: bash workflow.sh setup' >&2; exit 2; }
+    bash workflow.sh setup-source ;;
+  setup-source|rebuild-reference|rebuild-source)
     mode="$1"; shift
     resolution=5min
     [[ "$mode" != rebuild-reference ]] || resolution=30min
@@ -38,12 +46,13 @@ case "${1:-help}" in
     if [[ "$resolution" == 5min ]]; then
       bash workflow.sh acquire-climate --static-only
     fi
-    if [[ ! -f data/climate/era5/processed/daily_2005_2019/conversion_report.json ]] && ! find data/climate/era5/raw/ecmwf_arco -name COMPLETE.json -print -quit 2>/dev/null | grep -q .; then
+    if [[ ! -f data/climate/era5/processed/daily_2005_2019/conversion_report.json ]]; then
       bash workflow.sh acquire-climate --hourly-only
     fi
     bash workflow.sh prepare-climate
     if [[ "$resolution" == 5min ]]; then
       bash workflow.sh basin --prepare-5min-inventory
+      [[ "$mode" != setup-source ]] || exit 0
       # Do not rewrite a completed production report: its exact bytes are linked to the existing export.
       if ! python3 -c 'import json,sys,pathlib; p=pathlib.Path("results/5min/glaciers/historical/production_report.json"); sys.exit(0 if p.is_file() and json.loads(p.read_text())["status"] in ("FINE_GLACIER_PRODUCTION_COMPLETE_PROVISIONAL","FINE_GLACIER_PRODUCTION_ACCEPTED_OMISSIONS_PROVISIONAL") else 1)'; then
         [[ ! -d data/processed/5min/glacier_forcing ]] || { echo 'Existing fine export with missing/unaccepted production report; inspect before rebuilding' >&2; exit 1; }
@@ -155,7 +164,7 @@ case "${1:-help}" in
     "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.fine_historical climate
     bash run_oggm.sh -m karakoram.fine_historical export
     "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.production "$@"
-    bash run_oggm.sh -m karakoram.visuals --resolution 5min all
+    bash run_oggm.sh -m karakoram.visuals --resolution 5min all --format png
     ;;
   historical5-legacy)
     # Explicit v0.2.0 reproduction only; not part of normal production.
@@ -220,7 +229,7 @@ case "${1:-help}" in
     case "$resolution" in
       5min|30min)
         if [[ "$resolution" == 5min && "$#" -eq 1 && "$1" == release ]]; then
-          bash run_oggm.sh -m karakoram.visuals --resolution 5min all
+          bash run_oggm.sh -m karakoram.visuals --resolution 5min all --format png
         else
           bash run_oggm.sh -m karakoram.visuals --resolution "$resolution" "$@"
         fi ;;
@@ -249,5 +258,20 @@ case "${1:-help}" in
       "$MINIFORGE/envs/cwatm_env/bin/python" -m karakoram.diagnostics "$@"
     fi ;;
   test) shift; bash run_oggm.sh -m unittest discover -s tests "$@" ;;
-  *) printf '%s\n' 'Usage: bash workflow.sh {inputs|rebuild-reference|rebuild-source|basin|observations|acquire-climate|prepare-climate|glaciers|export|historical|historical5|historical5-legacy|visuals|diagnose|transient|transient-coupling|transient-basin|future-prepare|future-initialize|future-forcing|future-project|ensemble-acquire|ensemble-forcing|ensemble-project|ensemble-run|ensemble-analyze|ensemble-report|test|release-check|release-v030} [options]' ;;
+  help|-h|--help) cat <<'EOF'
+Karakoram — current Besham Qila workflow
+  setup                  install and acquire/prepare historical inputs
+  rebuild --plan         print the full cold-rebuild sequence (no models)
+  rebuild [--jobs auto] [--budget-gb 50]
+                         run all stages on a fresh or matching partial checkout
+  status                 inspect stage receipt status (not a validation)
+  verify [--retained]    read-only consolidated audit; optionally hash archives
+  analyze [--diagnostics-archive PATH]
+                         postprocess only; generate tables, diagnostics, report
+  test                   run the unit tests
+  resources              inspect local compute resources
+See docs/WORKFLOW.md for advanced stage commands and old-release reproduction.
+EOF
+    ;;
+  *) echo 'Unknown command. See bash workflow.sh help and docs/WORKFLOW.md.' >&2; exit 2 ;;
 esac

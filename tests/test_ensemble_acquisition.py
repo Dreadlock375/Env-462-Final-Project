@@ -43,7 +43,9 @@ class ConcurrentAcquisitionTests(unittest.TestCase):
             return b['key']
         def accept(b, info):
             received.append(info)
-            if info=='7': released.set()
+            # Release only once every other result has been accepted; thread
+            # scheduling need not deliver batch 7 after batches 1–6.
+            if len(received)==7: released.set()
         self.assertEqual(e.concurrent_fetch(plan,4,worker,accept,stop),[])
         self.assertEqual(sorted(received),list('01234567'))
         self.assertEqual(received[-1],'0')

@@ -265,13 +265,8 @@ def allocation_arrays(allocations, index, area):
 def inputs():
     from netCDF4 import Dataset
     from .glaciers import dates
-    report=read_json(prod.OUT/'report.json'); summary=read_json(prod.OUT/'summary.json'); run=read_json(prod.OUT/'run/report.json')
-    require(report['status']==summary['status']=='PRODUCTION_REFERENCE_MATCH' and all(summary['reference_match'].values()),'Run historical --require-reference-match first')
-    require(set(report['outputs'])==set(prod.REPORT_FILES) and set(run['outputs'])==set(prod.RUN_FILES),'Incomplete frozen production manifest')
-    prod.authenticate_inputs(prod.OUT,report['outputs']); prod.authenticate_inputs(prod.OUT/'run',run['outputs'])
-    require(sha(prod.OUT/'run/report.json')==report['run_report_sha256'],'Production run report changed')
-    replay=read_json(prod.REPLAY/'report.json'); require(replay['outputs']==prod.REFERENCE['replay_output_sha256'],'Replay differs from frozen validation')
-    prod.authenticate_inputs(prod.REPLAY,replay['outputs'])
+    from .local_provenance import historical
+    local=historical()
     p=read_json(tr.OUT/'report.json'); require(p['status']=='TRANSIENT_GLACIER_EXPORT_PILOT_COMPLETE_NOT_CWATM_VALIDATED' and p['rgi_id']==tr.GID and p['implementation_sha256']==sha(Path(tr.__file__)),'Missing or changed transient export')
     prod.authenticate_inputs(tr.OUT,p['output_sha256']); audit=tr.local_audit()
     require(audit==read_json(tr.OUT/'cwatm_audit.json'),'Pinned CWatM audit differs')
@@ -281,7 +276,7 @@ def inputs():
     year=fine.landcover_year()
     with Dataset(prod.REPLAY/coupling.NAMES['cover']) as ds:
         ys=[x.year for x in dates(ds['time'])]; cover=fine.numeric(ds['on_area'][ys.index(year)])[cells[:,0],cells[:,1]]
-    require(sha(fine.MAPS/'report.json')==prod.REFERENCE['terrain_provenance']['frozen']['glacier'],'Original glacier forcing report changed')
+    require(sha(fine.MAPS/'report.json')==local['frozen']['glacier'],'Original glacier forcing report changed')
     require(sha(fine.MAPS/'manifest.csv')==read_json(fine.MAPS/'report.json')['outputs']['manifest.csv'],'Original glacier manifest changed')
     manifest,=[r for r in read_csv(fine.MAPS/'manifest.csv') if r['rgi_id']==tr.GID]
     release=(int(manifest['release_row']),int(manifest['release_col'])); require(list(release)==p['release_row_col'],'Release cell differs')

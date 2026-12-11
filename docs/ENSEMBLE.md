@@ -1,9 +1,6 @@
 # Long-horizon ensemble acquisition
 
-v0.3.0 is the frozen technical milestone. Independent satellite snow validation
-is deferred; persistent snow storage, precipitation bias and geometry sensitivity
-remain limitations. This acquisition does not change model parameters or authorize
-long-horizon production.
+The full 15-member ensemble is implemented. For a fresh reconstruction use [the unified workflow](WORKFLOW.md); the acquisition commands below are stage-level controls. Existing production is frozen.
 
 Use `bash workflow.sh ensemble-acquire` to plan all five primary ISIMIP3b GCMs
 and three SSPs; add `--fetch` to acquire them. `--model GFDL-ESM4 --scenario
@@ -22,19 +19,10 @@ of which 4 batches are already expected locally. Raw size estimates exclude ZIP
 compression, metadata and derived forcing. The server is contacted only with
 `--fetch`. The review archive is `archives/5min_ensemble_acquisition_review.zip`.
 
-Next: implement period-aware, per-model/scenario bias adjustment with explicit
-change-signal and extreme diagnostics; generate forcing in bounded time blocks;
-continue glacier and hydrology states with year-boundary conservation checks.
-The v0.3.0 projection is fixed to 2020–2030 and must not be blindly reused for
-other horizons. Keep all generated outputs ignored by Git. The 15 member runs
-should be processed sequentially or in bounded batches, not kept simultaneously
-in memory. Save daily outlet discharge, annual geometry, water budgets and
-terminal states for flood and uncertainty analysis. Verify a full-horizon case
-before scaling computation to all members.
+The acquired regional inputs feed the [forcing](ENSEMBLE_FORCING.md) and [production](ENSEMBLE_PRODUCTION.md) stages. The GFDL pilot batches are part of the same plan, not an additional download.
 
 ## Bounded concurrent acquisition
 
-Stop the old controller with Ctrl+C before applying the concurrency update.
 `bash workflow.sh ensemble-acquire --fetch --jobs 4 --downloads 2` resumes the
 saved regional jobs and fills the remaining slots. Four outstanding batch slots,
 two simultaneous ZIP transfers and 30-second polling are the defaults. Each

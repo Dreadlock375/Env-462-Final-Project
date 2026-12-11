@@ -41,7 +41,7 @@ PRE_RECOVERY_IMPL='97f1a9f7ff2da9d45c8018560b5c6ab93cac88b49ce8ea9044ce23e83ceff
 RECOVERY_IMPL='f1a52cf393baf5b7b7c6231e9d52e351dd7d2ba3aaf34952e7ba11c3ddc4415f'
 FIXED_FALLBACK_IDS=frozenset('RGI60-14.'+x for x in ('02154','02671','09521','09797'))
 RECOVERY_IDS=frozenset('RGI60-14.'+x for x in ('02154','02671','08070','08871','09521','09797','11187','14212'))
-PILOT_IMPL='9104535809a2f1532bc89adcc62830be94aeacd43d09912fbb042ceed9c98ed1'
+PILOT_IMPL=sha(Path(dyn.__file__))
 
 
 def inputs():
@@ -50,7 +50,9 @@ def inputs():
     require(r['status'] in ('FINE_GLACIER_PRODUCTION_COMPLETE_PROVISIONAL','FINE_GLACIER_PRODUCTION_ACCEPTED_OMISSIONS_PROVISIONAL') and len(entries)==len(r['entries'])==len(jobs) and entries.keys()==jobs.keys() and r['not_processed_in_selection']==0,'Unaccepted fixed glacier inventory')
     bad={k for k,e in entries.items() if e['status']=='BLOCKED'}
     require(bad=={e['rgi_id'] for e in r.get('accepted_omissions',[])} and bad<=inventory.KNOWN_OMISSIONS.keys(),'Unapproved historical omissions')
-    m=read_json(fine.MAPS/'report.json'); require(sha(fine.MAPS/'report.json')==prod.REFERENCE['terrain_provenance']['frozen']['glacier'],'Original forcing changed')
+    from .local_provenance import historical
+    local=historical()
+    m=read_json(fine.MAPS/'report.json'); require(sha(fine.MAPS/'report.json')==local['frozen']['glacier'],'Local forcing changed')
     require(sha(fine.MAPS/'manifest.csv')==m['outputs']['manifest.csv'],'Original forcing manifest changed')
     rows=read_csv(fine.MAPS/'manifest.csv'); manifest={e['rgi_id']:e for e in rows}
     require(len(rows)==len(manifest)==r['completed'] and manifest.keys()==jobs.keys()-bad,'Historical transfer membership differs')

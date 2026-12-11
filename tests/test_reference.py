@@ -80,20 +80,14 @@ class ReferenceTests(unittest.TestCase):
         self.assertIn(ROOT/'results/test',absolute_paths)
         self.assertIn(ROOT/'data/processed/glacier_forcing/melt_on_glacier_2005_2019.nc',absolute_paths)
 
-    def test_independent_input_copy(self):
+    def test_owned_destination_rejects_links(self):
         with tempfile.TemporaryDirectory() as directory:
-            base=Path(directory);root=base/'new';root.mkdir()
-            source=base/'old';source.mkdir();(source/'input.txt').write_text('original data')
+            base=Path(directory); root=base/'new'; root.mkdir()
+            source=base/'old'; source.mkdir(); (root/'link').symlink_to(source,target_is_directory=True)
             with patch.object(setup_inputs,'ROOT',root):
-                setup_inputs.copy_tree(source,root/'input')
-                target=root/'input/input.txt'
-                self.assertFalse(target.is_symlink())
-                self.assertEqual(target.read_text(),'original data')
-                setup_inputs.copy_file(source/'input.txt',target)
-                target.write_text('different')
-                with self.assertRaises(RuntimeError):setup_inputs.copy_file(source/'input.txt',target)
-                (root/'link').symlink_to(source,target_is_directory=True)
-                with self.assertRaises(RuntimeError):setup_inputs.copy_file(source/'input.txt',root/'link/input.txt')
+                self.assertEqual(setup_inputs.owned_target(root/'input'),root/'input')
+                with self.assertRaises(RuntimeError): setup_inputs.owned_target(root/'link/input.txt')
+                with self.assertRaises(RuntimeError): setup_inputs.owned_target(source/'input.txt')
 
     def test_local_oggm_acquisition_policy(self):
         with tempfile.TemporaryDirectory() as directory:

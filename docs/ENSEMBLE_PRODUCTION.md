@@ -1,4 +1,4 @@
-# Complete Upper Indus climate ensemble production (v0.4.0 development)
+# Complete Upper Indus climate ensemble production (technical reference)
 
 The study remains the 5-arcminute Upper Indus catchment upstream of Besham Qila.
 This controller coordinates all five ISIMIP3b GCMs and three SSPs (15 members,
@@ -8,14 +8,7 @@ fallback limits. v0.3.0 and its already completed projections remain immutable.
 
 ## Starting conditions and reproduction
 
-Use the project-local model environments and the v0.3.0 historical transient
-states, exact CWatM restart, future forcing/pilot and 2020–2030 projection. The
-existing `docs/RELEASE_V030.md`, `docs/TRANSIENT.md` and `docs/ENSEMBLE*.md`
-document the underlying data and workflows. From a fresh checkout, follow those
-prerequisites first: neither the historical observations, raw meteorology,
-OGGM archives nor generated model states are tracked in Git. The following
-requires the complete local climate acquisition receipt (145 authenticated
-batches); raw climate is not downloaded by the production controller.
+For a cold reconstruction use the [unified workflow](WORKFLOW.md), which creates the historical, restart, pilot and acquisition prerequisites. The following advanced commands assume those verified prerequisites exist. Do not execute them on a frozen completed ensemble under a changed controller revision.
 
 ```bash
 # Only if the complete climate acquisition is not already available:
@@ -24,7 +17,7 @@ bash workflow.sh ensemble-acquire --fetch --jobs 4 --downloads 2
 bash workflow.sh test
 # Plan and execute all members:
 bash workflow.sh ensemble-run --plan
-bash workflow.sh ensemble-run --jobs auto
+bash workflow.sh ensemble-run --compact --budget-gb 50 --jobs auto
 ```
 
 `ensemble-run` calls the existing member projection controller; the latter

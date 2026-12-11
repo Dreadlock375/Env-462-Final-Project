@@ -241,7 +241,9 @@ def run(model,scenario,stage):
     suffix='_native' if stage=='native' else ''
     report_path=out/f'forcing{suffix}_report.json'
     try:
-        sources,acquisition=source_batches(model,scenario); g=fine.grid(); native_hash=fine.climate_inputs()['native']; static=ROOT/'config/spatial_5min_manifest.json'; verify_static5(fine.STATIC,read_json(static)); provenance=prod.REFERENCE['terrain_provenance']; require(sha(acquire.STATIC)==provenance['geopotential'] and sha(static)==provenance['static_manifest'],'Frozen terrain inputs differ')
+        sources,acquisition=source_batches(model,scenario); g=fine.grid(); native_hash=fine.climate_inputs()['native']; static=ROOT/'config/spatial_5min_manifest.json'; verify_static5(fine.STATIC,read_json(static))
+        from .local_provenance import terrain_inputs
+        terrain_inputs()
         common=dict(model=model,scenario=scenario,acquisition=acquisition,receipts={s['batch']['key']:s['digest'] for s in sources},era5=native_hash,routing=sha(fine.ROUTING/'report.json'),implementation=sha(Path(__file__)),rank_implementation=sha(Path(ff.__file__)),mean_implementation=sha(Path(ff.fc.__file__)),terrain_implementation=sha(Path(terrain.__file__)),humidity_implementation=sha(Path(pilot.__file__)),prior_mm_day=ff.PRIOR)
         for block in BLOCKS:
             label=f'{block[0]}_{block[1]}'; native=base/label/'native'; meteo=base/label/'fine'; ip=dict(**common,period=list(block))

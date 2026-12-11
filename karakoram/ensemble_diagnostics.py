@@ -106,8 +106,9 @@ def geometry_tables(z,flags,g,manifest):
         require(np.isclose(reconstructed,r.change_pct,rtol=1e-6,atol=1e-6),'Area change differs')
         rows.append(dict(model=r.model,scenario=r.scenario,year=r.year,block_boundary=r.block_boundary,change_pct=reconstructed,net_area_change_km2=delta.sum()/1e6,combined_stock_change_pct=100*(vol[:,1].sum()/vol[:,0].sum()-1),n_aligned=int((signed>0).sum()),aligned_small_glacier_pct=100*positive[small].sum()/total,aligned_dynamic_pct=100*positive[dynamic].sum()/total,aligned_top10_pct=100*np.sort(positive)[-10:].sum()/total))
         details.append(pd.DataFrame(dict(model=r.model,scenario=r.scenario,year=r.year,rgi_id=ids,kind=kinds,raw_start_area_m2=raw[:,0],basin_start_area_m2=weighted[:,0],basin_end_area_m2=weighted[:,1],basin_area_change_m2=delta,basin_stock_change_m3=vol[:,1]-vol[:,0])))
-    require(bool(rows),'No flagged area intervals available')
-    return dict(glacier_jump_attribution=pd.DataFrame(rows),glacier_jump_individual=pd.concat(details,ignore_index=True))
+    columns=KEY+['year','block_boundary','change_pct','net_area_change_km2','combined_stock_change_pct','n_aligned','aligned_small_glacier_pct','aligned_dynamic_pct','aligned_top10_pct']
+    individual=KEY+['year','rgi_id','kind','raw_start_area_m2','basin_start_area_m2','basin_end_area_m2','basin_area_change_m2','basin_stock_change_m3']
+    return dict(glacier_jump_attribution=pd.DataFrame(rows,columns=columns),glacier_jump_individual=pd.concat(details,ignore_index=True) if details else pd.DataFrame(columns=individual))
 
 def extreme_tables(analysis):
     """Descriptive empirical extremes; no tail extrapolation or GCM pooling."""
@@ -129,7 +130,7 @@ def figures(out,tables,analysis):
     import matplotlib.pyplot as plt
     from matplotlib.colors import TwoSlopeNorm
     def save(fig,name): fig.savefig(out/(name+'.png'),dpi=200,bbox_inches='tight'); plt.close(fig)
-    cells=tables['snow_cell_changes']; maps=cells.groupby(['scenario']+GRID).delta_m3.median().reset_index(); limit=max(abs(maps.delta_m3.min()),abs(maps.delta_m3.max()))/1e6
+    cells=tables['snow_cell_changes']; maps=cells.groupby(['scenario']+GRID).delta_m3.median().reset_index(); limit=max(abs(maps.delta_m3.min()),abs(maps.delta_m3.max()),1.)/1e6
     fig,axes=plt.subplots(1,3,figsize=(13,4),sharex=True,sharey=True,layout='constrained')
     for ax,s in zip(axes,LABELS):
         v=maps[maps.scenario==s]; sc=ax.scatter(-180+(v.col+.5)/12,90-(v.row+.5)/12,c=v.delta_m3/1e6,s=5,marker='s',cmap='RdBu',norm=TwoSlopeNorm(vmin=-limit,vcenter=0,vmax=limit),linewidths=0); ax.set(title=LABELS[s],xlabel='Longitude (°E)',aspect='equal')
@@ -138,7 +139,9 @@ def figures(out,tables,analysis):
     for s in LABELS:
         v=elev[elev.scenario==s]; ax.plot(v.net_change_m3/1e9,v.elevation_band_m+250,marker='o',color=COLORS[s],label=LABELS[s])
     ax.axvline(0,color='gray',lw=.8); ax.set(xlabel='Median net snow storage change (km³ per band)',ylabel='Elevation band midpoint (m)'); ax.legend(); save(fig,'snow_elevation')
-    j=tables['glacier_jump_attribution']; fig,ax=plt.subplots(figsize=(9,5),layout='constrained'); x=np.arange(len(j)); ax.bar(x-.18,j.change_pct,.36,label='Area'); ax.bar(x+.18,j.combined_stock_change_pct,.36,label='Combined stock'); ax.set(xticks=x,xticklabels=[f'{m.split("-")[0]} {y}' for m,y in zip(j.model,j.year)],ylabel='Annual change (%)'); ax.tick_params(axis='x',rotation=45); ax.legend(); save(fig,'glacier_jump_area_stock')
+    j=tables['glacier_jump_attribution']; fig,ax=plt.subplots(figsize=(9,5),layout='constrained'); x=np.arange(len(j)); ax.bar(x-.18,j.change_pct,.36,label='Area'); ax.bar(x+.18,j.combined_stock_change_pct,.36,label='Combined stock'); ax.set(xticks=x,xticklabels=[f'{m.split("-")[0]} {y}' for m,y in zip(j.model,j.year)],ylabel='Annual change (%)'); ax.tick_params(axis='x',rotation=45); ax.legend();
+    if j.empty: ax.text(.5,.5,'No area jumps meet the screening threshold',ha='center',va='center',transform=ax.transAxes)
+    save(fig,'glacier_jump_area_stock')
     ex=pd.read_csv(analysis/'empirical_annual_maxima.csv'); fig,axes=plt.subplots(1,3,figsize=(12,4),sharey=True,layout='constrained')
     for ax,s in zip(axes,LABELS):
         for (m,w),v in ex[ex.scenario==s].groupby(['model','window']):

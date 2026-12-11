@@ -194,10 +194,10 @@ def retained_inventory(root,report):
     return pd.DataFrame(rows)
 
 
-def run(production=BASE/'production',analysis=BASE/'analysis',historical_path=HIST):
+def run(production=BASE/'production',analysis=BASE/'analysis',historical_path=HIST,source_dir=None):
     production,analysis=Path(production),Path(analysis)
     require(not analysis.resolve().is_relative_to(production.resolve()) and not production.resolve().is_relative_to(analysis.resolve()),'Analysis and production must be separate')
-    r,rhash,d,a,g,b=audit(production,Path(__file__).parent); h,hhash=historical(historical_path); codehash=sha(Path(__file__))
+    r,rhash,d,a,g,b=audit(production,Path(source_dir) if source_dir is not None else Path(__file__).parent); h,hhash=historical(historical_path); codehash=sha(Path(__file__))
     key=hashlib.sha256((rhash+codehash+(hhash or 'absent')).encode()).hexdigest()[:16]; analysis.mkdir(parents=True,exist_ok=True); final=analysis/key
     if final.exists():
         rec=read_json(final/'report.json'); require(rec['production_report_sha256']==rhash and rec['analysis_source_sha256']==codehash and rec['historical_sha256']==hhash and all(sha(final/n)==v for n,v in rec['outputs'].items()),'Existing derived output differs; preserve and inspect')

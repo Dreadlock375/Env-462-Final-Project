@@ -3,18 +3,42 @@
 import csv, hashlib, io, json, os, zipfile
 from pathlib import Path
 import numpy as np
+from .common import sha as file_sha
 
 def sha(b): return hashlib.sha256(b).hexdigest()
-def file_sha(p):
-    h=hashlib.sha256()
-    with p.open('rb') as f:
-        for b in iter(lambda:f.read(1024*1024),b''): h.update(b)
-    return h.hexdigest()
 def check(ok,msg):
     if not ok: raise RuntimeError(msg)
 def raw(p,expected):
     b=p.read_bytes(); check(sha(b)==expected,f'Checksum mismatch: {p}'); return b
 def csvrows(b): return list(csv.DictReader(io.StringIO(b.decode('utf-8-sig'))))
+def annual_from_local(root, block, expected_ids):
+    """Read only authenticated annual geometry from retained, unpruned cases.
+
+    For the 2020–2030 pilot translate the original projection kind names to
+    the diagnostic ledger's three classes (the same policy as predecessor
+    reconstruction). Never recompute a glacier or infer its geometry.
+    """
+    folder=root/block['folder']; inv=raw(folder/'inventory.csv',block['inventory'])
+    rows=csvrows(inv); ids=[r['rgi_id'] for r in rows]
+    check(len(ids)==len(set(ids)) and set(ids)==expected_ids,'Local inventory membership differs')
+    pilot=block['kind']=='pilot'; n=block['period'][1]-block['period'][0]+1
+    status='FUTURE_GLACIER_COMPLETE_PROVISIONAL' if pilot else 'ENSEMBLE_GLACIER_BLOCK_COMPLETE'
+    mapping={'fixed_finite_proxy':'inventory','domain_fixed_2020':'domain','dynamic':'dynamic','extinct_no_regrowth':'dynamic','dynamic_extinction_policy':'dynamic'} if pilot else {'inventory':'inventory','domain':'domain','dynamic':'dynamic'}
+    area=[]; vol=[]; kinds=[]
+    for row in rows:
+        gid=row['rgi_id']; check(gid.startswith('RGI60-') and Path(gid).name==gid,'Invalid glacier ID')
+        case=folder/'individual'/gid
+        r=json.loads(raw(case/'report.json',row['report_sha256']))
+        check(r['status']==status and row['kind']==r['kind'] and r['rgi_id']==gid and r['kind'] in mapping,'Local glacier receipt differs')
+        with np.load(io.BytesIO(raw(case/'series.npz',r['outputs']['series.npz'])),allow_pickle=False) as a:
+            aa=a['area']; vv=a['volume']
+            check(aa.shape==vv.shape==(n+1,) and np.isfinite([aa,vv]).all() and (aa>=0).all() and (vv>=0).all(),'Invalid local annual geometry')
+            if not pilot:
+                check(aa[-1]==r['end_area_m2'] and vv[-1]==r['end_volume_m3'],'Local terminal arrays differ')
+            area.append(aa.copy()); vol.append(vv.copy()); kinds.append(mapping[r['kind']])
+    buf=io.BytesIO(); np.savez_compressed(buf,rgi_id=np.array(ids),kind=np.array(kinds),years=np.arange(block['period'][0],block['period'][1]+2),area_m2=np.array(area),volume_m3=np.array(vol))
+    return buf.getvalue()
+
 def collect(root, analysis, output):
     ROOT, ANALYSIS, OUT = map(Path, (root, analysis, output))
     BASE = ROOT / "results/5min/future/ensemble"
@@ -42,8 +66,10 @@ def collect(root, analysis, output):
             else:
                 # Preserve actual bytes, explicitly record missing authentication link.
                 add('glacier_manifest.csv',manifest.read_bytes()); missing.append('Historical maps report not found at expected location; manifest authentication pending')
+            expected_ids={r['rgi_id'] for r in csvrows(manifest.read_bytes())}
             elev=ROOT/'data/processed/5min/climate_terrain/elevation.csv'
-            if elev.is_file(): add('elevation.csv',elev.read_bytes())
+            if elev.is_file():
+                tr=json.loads((elev.parent/'report.json').read_bytes()); add('elevation.csv',raw(elev,tr['outputs']['elevation.csv']))
             else: missing.append('Elevation CSV absent at expected path')
             sf=io.StringIO(); writer=csv.writer(sf); writer.writerow(['model','scenario','date','row','col','cell_area_m2','glacier_fraction','snow_water_equivalent_m','snow_volume_m3'])
             for m in members:
@@ -64,20 +90,21 @@ def collect(root, analysis, output):
                         for (r,c),a,g,d,v in zip(cells,area,cover,depth,volume): writer.writerow([model,scenario,date,int(r),int(c),a,g,d,v])
                 selected=[r for r in flags if (r['model'],r['scenario'])==(model,scenario)]
                 if selected:
+                    blocks={}
+                    for r in selected:
+                        y=int(r['year']); matches=[b for b in report['blocks'] if b['period'][0]<=y-1<=b['period'][1]]; check(len(matches)==1,'Geometry interval not uniquely covered'); b=matches[0]; blocks[f'{b["period"][0]}_{b["period"][1]}']=b
                     if not m.get('compact_archive'):
-                        missing.append(f'{label}: flagged area change in uncompacted member; separate extraction needed')
+                        for key,b in sorted(blocks.items()):
+                            add(f'geometry/{label}/{key}/annual_glaciers.npz',annual_from_local(ROOT,b,expected_ids))
                     else:
                         cp=ROOT/m['compact_archive']; check(file_sha(cp)==m['compact_archive_sha256'],f'Compact archive mismatch: {cp}')
                         with zipfile.ZipFile(cp) as cz:
                             meta=json.loads(cz.read('manifest.json')); check((meta['model'],meta['scenario'])==(model,scenario),'Compact member identity differs')
-                            blocks=set()
-                            for r in selected:
-                                y=int(r['year']); matches=[b for b in report['blocks'] if b['period'][0]<=y-1<=b['period'][1]]; check(len(matches)==1,'Geometry interval not uniquely covered'); b=matches[0]; blocks.add(f'{b["period"][0]}_{b["period"][1]}')
                             for key in sorted(blocks):
                                 name=f'{key}/annual_glaciers.npz'; data=cz.read(name); check(sha(data)==meta['entries'][name],f'Compact entry mismatch: {label}/{name}'); add(f'geometry/{label}/{name}',data)
                 print('Collected',label,flush=True)
             add('snow_cells.csv',sf.getvalue().encode()); add('snow_checkpoint_index.json',json.dumps(coverage,indent=2,allow_nan=False).encode())
-            add('collector_limitations.json',json.dumps({'snow':'December and initial snapshots only; no spatial August snapshots assumed. Plan area used, compare against runtime annual aggregate.','geometry':'Selected intervals for nine basin-area jumps; raw individual trajectories, not overlap-weighted.','missing_or_unverified':missing},indent=2).encode())
+            add('collector_limitations.json',json.dumps({'snow':'December and initial snapshots only; no spatial August snapshots assumed. Plan area used, compare against runtime annual aggregate.','geometry':'Selected intervals for flagged basin-area jumps; raw individual trajectories, not overlap-weighted.','missing_or_unverified':missing},indent=2).encode())
             z.writestr('exchange_checksums.json',json.dumps(entries,indent=2))
         os.replace(tmp,OUT)
     except BaseException:

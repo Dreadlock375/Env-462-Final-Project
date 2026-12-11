@@ -189,7 +189,8 @@ def build_fine():
     r=read_json(CANDIDATE/'report.json'); prod.authenticate_inputs(CANDIDATE,r['outputs']); require(r['status']=='PRECIPITATION_DISTRIBUTION_CANDIDATE_PREPARED_NOT_ACCEPTED','Wrong candidate status')
     manifest=ROOT/'config/spatial_5min_manifest.json'; verify_static5(fine.STATIC,read_json(manifest)); require(acquire.STATIC.is_file(),'Missing cached ERA5 geopotential')
     # Authenticate static field against the already frozen production receipt.
-    prov=prod.REFERENCE['terrain_provenance']; require(sha(acquire.STATIC)==prov['geopotential'] and sha(manifest)==prov['static_manifest'],'Static reference changed')
+    from .local_provenance import terrain_inputs
+    terrain_inputs()
     inputs=dict(candidate=sha(CANDIDATE/'report.json'),static=sha(manifest),geopotential=sha(acquire.STATIC),routing=sha(fine.ROUTING/'report.json'),implementation=sha(Path(__file__)))
     if fine.checkpoint(FINE,inputs): return
     g=fine.grid(); y,x=g['y'],g['x']; offset=len(DAYS)

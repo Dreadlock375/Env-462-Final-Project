@@ -420,7 +420,7 @@ def climate(f):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('group',choices=(*GROUPS,'all'),nargs='?',default='all'); p.add_argument('--format',choices=('png','pdf','both'),default='both'); p.add_argument('--resolution',choices=('5min','30min'),default='30min'); a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('group',choices=(*GROUPS,'all'),nargs='?',default='all'); p.add_argument('--format',choices=('png','pdf','both'),default='png'); p.add_argument('--resolution',choices=('5min','30min'),default='30min'); a=p.parse_args()
     groups=GROUPS if a.group=='all' else (a.group,); errors=[]
     for group in groups:
         f=Figures(group,('png','pdf') if a.format=='both' else (a.format,),a.resolution); status='complete'
