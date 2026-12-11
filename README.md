@@ -1,8 +1,8 @@
-# Karakoram — Upper Indus OGGM–CWatM
+# Upper Indus OGGM–CWatM Coupling
 
 A reproducible research workflow coupling evolving glaciers (OGGM 1.6.3) to distributed hydrology (CWatM) at 5-minute resolution upstream of Besham Qila. It reconstructs 2005–2019 historical hydrology, initializes 2020 states, and projects daily discharge and glacier geometry through 2100 for five CMIP6 models and three SSPs. The existing v0.4.0 ensemble is the frozen production reference, not a validated flood-risk forecast.
 
-## Quick start: fresh clone
+## Installation
 
 Linux x86_64, Bash, Python 3.10+, Git, Git LFS, curl, GNU utilities, internet access, sufficient RAM and disk. Clone into a permanent writable directory; do not move the installed Conda prefix. A working installation used about 121 GiB of input data and 23 GiB of results, excluding environments and archives; allow at least 200–250 GiB initially and monitor peak storage. The compact ensemble budget is additional, not total disk capacity.
 
